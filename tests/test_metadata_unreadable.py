@@ -107,6 +107,27 @@ def test_a_label_that_is_not_text_is_refused_before_anything_is_written(tmp_path
     assert [m.key for m in list_user_entries(u, "P", USER_1)] == ["one"]
 
 
+@pytest.mark.parametrize("value", [*NOT_TEXT, b"v2", bytearray(b"v2")])
+def test_a_secret_that_is_not_text_is_refused_before_anything_is_written(tmp_path, vault, value) -> None:
+    """A falsy one was silently ignored and a truthy one faulted inside the secret source (or was stored by a source
+    with no type check). Both are a ValueError naming the field, never the value; None and "" still mean no change."""
+    c, u = tmp_path / "connections.json", tmp_path / "user_vault.json"
+    set_connection(c, service="S", key="one", secret="v1", secret_source_factory=vault.factory)
+    set_user_entry(u, platform="P", subject=USER_1, key="one", secret="v1", secret_source_factory=vault.factory)
+    values, before = dict(vault.data), (c.read_bytes(), u.read_bytes())
+    with pytest.raises(ValueError, match="secret must be a string") as refused:
+        set_connection(c, service="S", key="one", secret=value, secret_source_factory=vault.factory)
+    assert str(refused.value) == "secret must be a string"
+    with pytest.raises(ValueError, match="secret must be a string"):
+        set_user_entry(u, platform="P", subject=USER_1, key="one", secret=value, secret_source_factory=vault.factory)
+    assert vault.data == values and (c.read_bytes(), u.read_bytes()) == before
+    for unchanged in (None, ""):
+        set_connection(c, service="S", key="one", secret=unchanged, secret_source_factory=vault.factory)
+        set_user_entry(u, platform="P", subject=USER_1, key="one", secret=unchanged, secret_source_factory=vault.factory)
+    assert vault.data == values
+    assert get_connection_meta(c, "S", "one").has_secret and list_user_entries(u, "P", USER_1)[0].has_secret
+
+
 @pytest.mark.parametrize("field", ["service", "platform"])
 def test_a_name_that_is_not_text_is_refused_before_anything_is_written(tmp_path, vault, field) -> None:
     with pytest.raises(ValueError, match=field):

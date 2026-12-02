@@ -126,7 +126,10 @@ def set_connection(
     """
     if not service:
         raise ValueError("service must be non-empty")
-    require_text_fields(service=service, display_name=display_name, category=category)
+    # `secret` too: a value that is not text is refused here, before the store
+    # is read or anything is written (it was silently ignored when falsy and a
+    # fault inside the secret source when not). The error names the field only.
+    require_text_fields(service=service, display_name=display_name, category=category, secret=secret)
     key = normalize_connection_key(key)
     now = int(time.time())
 

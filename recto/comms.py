@@ -439,12 +439,19 @@ class CommsDispatcher:
         The failure path must be airtight: a logging-side failure must
         not crash the launcher. We swallow secondary failures here.
         """
+        # The exception's own text is NEVER written: an error raised while a
+        # request is built or sent can quote the interpolated URL or a
+        # header value, and those may hold a secret from the environment
+        # (`${env:VAR}`). The reason and the exception's class say what
+        # failed; `sink.url` is the template as declared, not the
+        # interpolated address.
+        error_type = type(exc).__name__
         ctx = {
             "sink_url": sink.url,
             "event_kind": kind,
             "reason": reason,
-            "error_type": type(exc).__name__,
-            "error_message": str(exc),
+            "error_type": error_type,
+            "error_message": f"{reason}: {error_type}",
         }
         try:
             logger.warning(
@@ -452,7 +459,7 @@ class CommsDispatcher:
                 kind,
                 reason,
                 sink.url,
-                exc,
+                error_type,
             )
         except Exception:  # noqa: BLE001 - best-effort logging
             pass

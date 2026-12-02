@@ -108,7 +108,9 @@ def set_user_entry(
     """
     if not platform:
         raise ValueError("platform must be non-empty")
-    require_text_fields(platform=platform, display_name=display_name, category=category)
+    # `secret` too: a value that is not text is refused before anything is
+    # read or written. The error names the field only.
+    require_text_fields(platform=platform, display_name=display_name, category=category, secret=secret)
     subject = normalize_subject(subject)
     key = normalize_user_vault_key(key)
     now = int(time.time())

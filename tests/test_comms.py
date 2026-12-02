@@ -648,6 +648,43 @@ class TestDispatchFailures:
         assert ctx["event_kind"] == "restart.attempt"
         assert "503" in ctx["reason"]
 
+    @pytest.mark.parametrize("where", ["url", "header"])
+    def test_a_failure_never_writes_an_env_value_the_request_was_built_from(
+        self, where: str, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An error raised while a request is built or sent can quote the
+        interpolated URL or a header value. Neither reaches the failure
+        event, the log or the last-ditch line: only the reason and the
+        exception's class do."""
+        secret = "s3cr3t-value-from-the-environment"
+        if where == "url":
+            # no scheme: urllib refuses the URL and quotes it
+            sink = {"type": "webhook", "url": "${env:HOOK}", "headers": {}, "template": {}}
+            urlopen = StubUrlopen()
+        else:
+            sink = {"type": "webhook", "url": "https://hooks.example.com/recto",
+                    "headers": {"X-Auth": "${env:HOOK}"}, "template": {}}
+            urlopen = StubUrlopen(raise_exc=ValueError(f"Invalid header value b'{secret}\\n'"))
+        config = make_config_with_comms(notify_on_event=["restart"], comms=[sink])
+        emitted: list[tuple[str, dict[str, Any]]] = []
+        attempt = {"attempt": 1, "delay_seconds": 1, "previous_returncode": 1, "backoff": "exponential"}
+
+        with caplog.at_level("WARNING"):
+            CommsDispatcher(config, env={"HOOK": secret}, urlopen=urlopen,
+                            emit_failure=lambda kind, ctx: emitted.append((kind, dict(ctx)))
+                            ).dispatch("restart.attempt", dict(attempt))
+            # standalone: the last-ditch line on stderr
+            CommsDispatcher(config, env={"HOOK": secret}, urlopen=urlopen).dispatch("restart.attempt", dict(attempt))
+
+        assert len(emitted) == 1
+        ctx = emitted[0][1]
+        assert ctx["error_type"] == "ValueError"
+        assert ctx["error_message"] == f"{ctx['reason']}: ValueError"
+        out = capsys.readouterr()
+        assert "comms.dispatch_failed" in out.err
+        for text in (json.dumps(ctx), out.out, out.err, caplog.text):
+            assert secret not in text
+
     def test_one_failing_sink_does_not_block_other_sinks(self) -> None:
         config = make_config_with_comms(
             notify_on_event=["restart"],
