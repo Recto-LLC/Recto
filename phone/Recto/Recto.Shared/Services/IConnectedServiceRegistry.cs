@@ -73,6 +73,10 @@ public interface IConnectedServiceRegistry
     /// </summary>
     Task<Result> RecordObservedAsync(AppContext? appContext, CancellationToken ct);
 
+    /// <summary>As <see cref="RecordObservedAsync"/>, for a service that has just taken a pairing this phone signed: the
+    /// row also keeps the date (<see cref="ConnectedService.PairedUtc"/>).</summary>
+    Task<Result> RecordPairedAsync(AppContext appContext, CancellationToken ct);
+
     /// <summary>
     /// Wipes the registry. Called when the phone unpairs from its
     /// bootloader (operator-side action in Settings). Triggers a UX

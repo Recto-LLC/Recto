@@ -11,8 +11,8 @@
 
           - Tracking: NONE.
           - Data collected: NONE. Pairing keys stay in Secure Enclave;
-            paired bootloader URLs stay on-device; signing-request
-            history stays on-device. Biometric verification is
+            paired bootloader URLs stay on-device; the list of
+            paired services stays on-device. Biometric verification is
             hardware-bound and never leaves the device.
           - Data shared with third parties: NONE.
 
@@ -97,16 +97,16 @@
             app-bound (not shared via app group with any other
             process).
 
-            Reason 1C8F.1: "Access UserDefaults to read or write
-            information that is only accessible to the app itself
-            (app-bound, not shared via app group)."
+            Reason CA92.1: "Access user defaults to read and write
+            information that is only accessible to the app itself."
+            (1C8F.1 is for an App Group, which Recto has none of.)
         -->
         <dict>
             <key>NSPrivacyAccessedAPIType</key>
             <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
             <key>NSPrivacyAccessedAPITypeReasons</key>
             <array>
-                <string>1C8F.1</string>
+                <string>CA92.1</string>
             </array>
         </dict>
     </array>

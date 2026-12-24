@@ -26,7 +26,8 @@ Recto Agentic is the phone side of any service that integrates with the Recto su
 
 Recto uses your device's secure hardware to gate signing. The biometric prompt is from the operating system, not from Recto directly. If the biometric prompt is failing, the issue is typically:
 
-- Your device's biometric template needs to be re-enrolled in Settings.
+- Face ID is turned off for the app. Turn it on in **iOS Settings → Recto Agentic → Face ID**; from iOS 18, Recto Agentic is under **Apps**.
+- Face ID or a fingerprint was changed after you paired. The key this phone paired with then no longer works. Contact the service to pair again, before you erase anything in Recto.
 - Your device's passcode is not set (biometric-protected keys need one).
 - Hardware fault (rare).
 
@@ -39,7 +40,7 @@ Android's Doze mode aggressively suspends background apps. To ensure timely deli
 - Disable battery optimization for Recto Agentic in **Android Settings → Apps → Recto Agentic → Battery → Unrestricted**.
 - Keep the app open in the foreground when you expect imminent signing requests.
 
-For iOS, Apple Push Notification service delivers signing requests even when the app is fully backgrounded.
+On any phone, open Recto to see every request that is waiting. Recto can also show a notice that something is waiting, where the service has set that up and notifications are on for the app. A notice can be late or missing; the list in the app is what counts.
 
 ### I lost my phone. How do I revoke my paired services?
 

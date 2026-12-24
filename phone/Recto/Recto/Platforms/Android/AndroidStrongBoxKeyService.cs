@@ -132,7 +132,7 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
         catch (Exception ex)
         {
             return Task.FromResult(Result.Failure<EnclavePublicKey>(
-                Error.Failure($"Android StrongBox keygen failed: {ex.GetType().Name}: {ex.Message}")));
+                KeyFailure(KeyAct.Make, ex, gated: requireUserAuth)));
         }
     }
 
@@ -204,8 +204,9 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
             entry = keyStore.GetEntry(keyAlias, null);
             if (entry is not KeyStore.PrivateKeyEntry pkEntry)
             {
-                return Task.FromResult(Result.Failure<byte[]>(
-                    Error.NotFound($"No Android keystore entry for alias '{keyAlias}'.")));
+                return Task.FromResult(Result.Failure<byte[]>(mayPrompt
+                    ? EnclaveErrors.KeyMissing()
+                    : Error.NotFound($"No Android keystore entry for alias '{keyAlias}'.")));
             }
 
             // The key's handle is released when this method returns: the
@@ -288,8 +289,7 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
         }
         catch (Exception ex)
         {
-            return Task.FromResult(Result.Failure<byte[]>(
-                Error.Failure($"Android sign exception: {ex.GetType().Name}: {ex.Message}")));
+            return Task.FromResult(Result.Failure<byte[]>(KeyFailure(KeyAct.Sign, ex, gated: mayPrompt)));
         }
         finally
         {
@@ -473,8 +473,7 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
             {
                 callback.ReleaseAll();
             }
-            return Result.Failure<byte[]>(
-                Error.Failure($"Android sign exception: {ex.GetType().Name}: {ex.Message}"));
+            return Result.Failure<byte[]>(KeyFailure(KeyAct.Sign, ex, gated: true));
         }
 
         // Cancellation answers the caller at once and asks the prompt to
@@ -931,26 +930,14 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
             }
             catch (Exception ex)
             {
-                answer = Result.Failure<byte[]>(
-                    Error.Failure($"Android sign post-auth exception: {ex.GetType().Name}: {ex.Message}"));
+                answer = Result.Failure<byte[]>(KeyFailure(KeyAct.Sign, ex, gated: true));
             }
             Finish(answer);
         }
 
         public override void OnAuthenticationError(int errorCode, Java.Lang.ICharSequence errString)
         {
-            Result<byte[]> answer;
-            try
-            {
-                answer = Result.Failure<byte[]>(
-                    Error.Failure($"BiometricPrompt error {errorCode}: {errString}"));
-            }
-            catch (Exception ex)
-            {
-                answer = Result.Failure<byte[]>(
-                    Error.Failure($"BiometricPrompt error {errorCode} ({ex.GetType().Name})"));
-            }
-            End(answer);
+            End(Result.Failure<byte[]>(EnclaveErrors.AndroidPrompt(errorCode)));
         }
 
         // OnAuthenticationFailed (single attempt didn't match) is intentionally
@@ -959,6 +946,15 @@ public sealed class AndroidStrongBoxKeyService : IEnclaveKeyService
     }
 
     // --- internals ---
+
+    /// <summary>
+    /// The true reason a key act threw (<see cref="EnclaveErrors"/>). For a gated key the device is asked, there and
+    /// then, whether its biometric can be used; a key with no biometric is never blamed on one.
+    /// </summary>
+    private static Error KeyFailure(KeyAct act, Exception ex, bool gated)
+        => EnclaveErrors.AndroidException(act, ex.GetType().Name, gated
+            ? AndroidBiometricsAvailability.Read()
+            : new BiometricsAnswer(BiometricsStatus.Unknown, BiometricsKind.Android));
 
     /// <summary>What the keystore says of a key's user-authentication requirement.</summary>
     private enum KeyGate

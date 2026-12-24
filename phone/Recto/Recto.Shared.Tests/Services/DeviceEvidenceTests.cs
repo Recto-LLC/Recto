@@ -161,7 +161,8 @@ public class DeviceEvidenceTests
     [Fact]
     public void TheProof_IsReadInThreePlaces_AndReachesOnlyTheRequest()
     {
-        // The two platform services that read it, the interface, the type, the request, the pair flow - and the sender
+        // The two platform services that read it, the interface, the type, the request, the pair flow and its opening,
+        // which starts the read once the challenge and the keys are there - and the sender
         // of assertions, which knows the type's one code for a key that is gone.
         var readers = new System.Collections.Generic.SortedSet<string>(StringComparer.Ordinal);
         foreach (var (name, text) in PhoneSource())
@@ -172,13 +173,13 @@ public class DeviceEvidenceTests
         Assert.Equal(new[]
         {
             "ActAsserter.cs", "AndroidStrongBoxKeyService.cs", "DeviceEvidence.cs", "Home.razor", "IEnclaveKeyService.cs",
-            "IosSecureEnclaveKeyService.cs", "RegistrationRequest.cs",
+            "IosSecureEnclaveKeyService.cs", "PairingOpening.cs", "RegistrationRequest.cs",
         }, readers);
 
-        // In the page the proof is a local of the pair flow: awaited once, into the request.
+        // In the page the proof is the opening's: awaited once, into the request.
         var page = ProfileSigningInputTests.HomePage();
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, @"\bevidenceTask\b").Count);
-        Assert.Contains("DeviceEvidence: await evidenceTask,", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, @"\bopened\.Evidence\b"));
+        Assert.Contains("DeviceEvidence: await opened.Evidence,", page);
         var read = Method("DeviceEvidenceAsync");
         Assert.Contains("return evidence.IsSuccess ? evidence.Value : null;", read);
         foreach (var sink in new[] { "_errorMessage", "Log", "Debug.", "Console.", "Storage", "Preferences" }) Assert.DoesNotContain(sink, read);
@@ -234,13 +235,11 @@ public class DeviceEvidenceTests
         => ProfileSigningInputTests.MethodBody(ProfileSigningInputTests.HomePage(), name).Replace("\r\n", "\n");
 
     [Fact]
-    public void ThePairFlow_RemakesOnlyAKeyTheJournalReleases()
+    public void ThePairFlow_RegistersThroughTheOneSenderThatKeepsTheJournal()
     {
+        // Which key is remade is PairingOpening's, and is run in PairingOpeningTests.
         var pair = Method("HandlePairClick");
-        Assert.Contains("var remake = EnclaveKeys.AttestsAtCreation\n                && IdentityKeyJournal.MayReplace(", pair);
-        Assert.Contains("if (existsResult.IsSuccess && existsResult.Value && !remake)", pair);
         Assert.DoesNotContain("EnclaveKeys.DeleteAsync", pair);
-        Assert.Contains("DeviceEvidence.AndroidChallenge(challenge.ChallengeB64u)", pair);
         // Every registration goes through the one sender that keeps the journal.
         Assert.DoesNotContain("BootloaderClient.RegisterAsync", pair);
         var page = ProfileSigningInputTests.HomePage();

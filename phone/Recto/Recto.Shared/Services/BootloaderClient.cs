@@ -40,6 +40,14 @@ public sealed class BootloaderClient : IBootloaderClient
            && (m.StartsWith(UnreachablePrefix, StringComparison.Ordinal)
                || m.StartsWith(TimedOutMessage, StringComparison.Ordinal));
 
+    /// <summary>True when the bootloader answered that it holds no such card: it expired, was withdrawn or was answered
+    /// already. The phrases are the bootloader's own (PendingRequestNotFoundError, the closed top-plane card).</summary>
+    public static bool IsRequestGone(Error error)
+        => error.Message is { } m
+           && ((m.Contains("request_id ", StringComparison.Ordinal) && m.Contains(" not found", StringComparison.Ordinal))
+               || m.Contains("request_not_found", StringComparison.Ordinal)
+               || m.Contains("top_plane_card_expired", StringComparison.Ordinal));
+
     private readonly HttpClient _http;
     private readonly ILogger<BootloaderClient> _log;
     private readonly IReadSigner? _readSigner;
@@ -653,6 +661,17 @@ public sealed class BootloaderClient : IBootloaderClient
         }
     }
 
+    /// <summary>A service's own words for a refusal the bootloader relayed: its code and its reason, whichever it gave.</summary>
+    internal static string? ConsumerReason(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object) return null;
+        string? Text(string name) => body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
+        var (code, reason) = (Text("error"), Text("reason"));
+        if (reason is { Length: > 300 }) reason = reason[..300];
+        return code is null ? reason : reason is null ? code : $"{code}: {reason}";
+    }
+
     private static string? TryExtractServerErrorMessage(string body)
     {
         if (string.IsNullOrWhiteSpace(body)) return null;
@@ -660,7 +679,11 @@ public sealed class BootloaderClient : IBootloaderClient
         {
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
-            if (!doc.RootElement.TryGetProperty("error", out var errorProp)) return null;
+            if (!doc.RootElement.TryGetProperty("error", out var errorProp))
+            {
+                // A service's refusal, relayed: the bootloader mirrors its status and carries its body.
+                return doc.RootElement.TryGetProperty("consumer_body", out var relayed) ? ConsumerReason(relayed) : null;
+            }
             if (errorProp.ValueKind != JsonValueKind.String) return null;
             var message = errorProp.GetString();
             if (string.IsNullOrWhiteSpace(message)) return null;

@@ -25,13 +25,17 @@
 #   CODESIGN_KEY      — override auto-discovered Distribution cert name
 #                       (full quoted-name form, including "(TeamID)")
 #   CODESIGN_PROVISION — override auto-discovered App Store profile UUID
+#   A Mac that holds more than one Distribution identity, or more than one
+#   App Store profile, must name the one to use: the script stops and lists
+#   them. It never takes the first it finds.
 #   SKIP_KEYCHAIN_UNLOCK=1 — skip the keychain unlock + partition-list step
 #                            (set this if your session already primed the
 #                             keychain via Keychain Access app)
 #
 # Exit codes:
 #   0 — success; .ipa path printed at end
-#   1 — pre-flight failure (cert not found, profile not found, etc.)
+#   1 — pre-flight failure (cert or profile not found, or more than one
+#       found and none named)
 #   2 — keychain ACL recovery step failed
 #   3 — dotnet publish failed
 #   4 — .ipa not located after build
@@ -104,16 +108,25 @@ if [[ -n "${CODESIGN_KEY:-}" ]]; then
     CERT_NAME="$CODESIGN_KEY"
     echo "  Using env-var override: $CERT_NAME"
 else
-    # Find first Apple Distribution cert. The output line shape is:
+    # Find the one Apple Distribution cert. The output line shape is:
     #   N) <SHA1> "Apple Distribution: <Name> (<TeamID>)"
-    CERT_LINE="$(security find-identity -p codesigning -v | grep 'Apple Distribution' | head -1)"
-    if [[ -z "$CERT_LINE" ]]; then
+    # The number is dropped, so an identity listed from two keychains is one.
+    CERT_LINES="$(security find-identity -p codesigning -v | grep 'Apple Distribution' \
+        | sed -E 's/^[[:space:]]*[0-9]+\)[[:space:]]*//' | sort -u || true)"
+    if [[ -z "$CERT_LINES" ]]; then
         echo "  ERROR: no 'Apple Distribution' identity found in codesigning keychain." >&2
         echo "         Verify the cert is installed: 'security find-identity -p codesigning -v'" >&2
         exit 1
     fi
+    if [[ "$(printf '%s\n' "$CERT_LINES" | wc -l)" -gt 1 ]]; then
+        echo "  ERROR: more than one 'Apple Distribution' identity is installed:" >&2
+        printf '%s\n' "$CERT_LINES" | sed 's/^/    - /' >&2
+        echo "         Set CODESIGN_KEY to the one that signs this app (its name, or" >&2
+        echo "         its 40-character hash where two share a name) and run again." >&2
+        exit 1
+    fi
     # Extract the quoted cert name from the line.
-    CERT_NAME="$(echo "$CERT_LINE" | sed -E 's/.*"(Apple Distribution[^"]+)".*/\1/')"
+    CERT_NAME="$(echo "$CERT_LINES" | sed -E 's/.*"(Apple Distribution[^"]+)".*/\1/')"
     echo "  Found: $CERT_NAME"
 fi
 echo ""
@@ -133,7 +146,10 @@ else
         exit 1
     fi
     # App Store profiles have get-task-allow=false in their entitlements;
-    # Dev profiles have get-task-allow=true. Iterate + pick the false one.
+    # Dev profiles have get-task-allow=true. Read them all: one false one is
+    # taken, two or more must be told apart by the person.
+    PROFILE_COUNT=0
+    PROFILE_LIST=""
     PROFILE_UUID=""
     PROFILE_NAME=""
     PROFILE_PATH=""
@@ -146,9 +162,17 @@ else
             PROFILE_UUID="$uuid"
             PROFILE_NAME="$name"
             PROFILE_PATH="$p"
-            break
+            app_id="$(security cms -D -i "$p" 2>/dev/null | plutil -extract 'Entitlements.application-identifier' raw - 2>/dev/null || echo "unknown app")"
+            PROFILE_COUNT=$((PROFILE_COUNT + 1))
+            PROFILE_LIST="${PROFILE_LIST}    - ${uuid}  ${name}  (${app_id})"$'\n'
         fi
     done
+    if [[ "$PROFILE_COUNT" -gt 1 ]]; then
+        echo "  ERROR: more than one App Store provisioning profile is installed:" >&2
+        printf '%s' "$PROFILE_LIST" >&2
+        echo "         Set CODESIGN_PROVISION to the UUID of this app's profile and run again." >&2
+        exit 1
+    fi
     if [[ -z "$PROFILE_UUID" ]]; then
         echo "  ERROR: no App Store provisioning profile (get-task-allow=false) found in:" >&2
         echo "    $PROFILE_DIR" >&2

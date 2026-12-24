@@ -105,7 +105,7 @@ else
 
         @if (!string.IsNullOrEmpty(_error))
         {
-            <div class="alert alert-danger small mb-2" role="alert">@_error</div>
+            <div class="alert alert-danger small mb-2" role="alert"><strong>@_errorTitle</strong> @_error</div>
         }
 
         @if (_busy)
@@ -167,6 +167,9 @@ else
     private bool _busy;
     private string _busyText = string.Empty;
     private string? _error;
+    private string? _errorTitle;
+
+    private void Fail(FailureWords words) => (_errorTitle, _error) = words;
     private string? _builtFor;
 
     protected override void OnParametersSet()
@@ -217,7 +220,7 @@ else
             var record = grant ? _model.GrantRecord(_notAfter, _nonce, now) : _model.RevokeRecord(_nonce);
             if (UserVaultCardModel.RowsFor(record) is null)
             {
-                _error = "A field of this record cannot be shown, so it was not signed.";
+                Fail(FailureWords.Unsigned("A field of this record cannot be shown, so it was not signed."));
                 return;
             }
             var message = UserVaultCardModel.SignedMessage(
@@ -225,7 +228,7 @@ else
             var sig = await EnclaveKeys.SignAsync(IdentityKeyAlias, message, CancellationToken.None);
             if (sig.IsFailure)
             {
-                _error = sig.Error.Message;
+                Fail(FailureWords.KeyAct(sig.Error));
                 return;
             }
             _busyText = "Sending to the vault...";
@@ -235,13 +238,13 @@ else
             if (grant)
             {
                 var r = await BootloaderClient.PostUserVaultGrantAsync(BootloaderUrl, body, CancellationToken.None);
-                if (r.IsFailure) { _error = r.Error.Message; _nonce = UserVaultCardModel.NewNonce(); return; }
+                if (r.IsFailure) { Fail(FailureWords.Answer(r.Error)); _nonce = UserVaultCardModel.NewNonce(); return; }
                 line = $"Granted until {UserVaultCardModel.FormatUtc(r.Value.NotAfter)}.";
             }
             else
             {
                 var r = await BootloaderClient.PostUserVaultRevokeAsync(BootloaderUrl, body, CancellationToken.None);
-                if (r.IsFailure) { _error = r.Error.Message; _nonce = UserVaultCardModel.NewNonce(); return; }
+                if (r.IsFailure) { Fail(FailureWords.Answer(r.Error)); _nonce = UserVaultCardModel.NewNonce(); return; }
                 line = "Stopped.";
             }
             _model.Drop();

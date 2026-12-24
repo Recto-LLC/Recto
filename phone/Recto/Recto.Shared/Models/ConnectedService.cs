@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Recto.Shared.Models;
 
@@ -36,6 +37,11 @@ namespace Recto.Shared.Models;
 /// <param name="FirstSeenUtc">UTC timestamp when this service first sent a request to this phone.</param>
 /// <param name="LastSeenUtc">UTC timestamp of the most recent request observed from this service.</param>
 /// <param name="RequestCount">Total number of requests observed from this service since first-pair.</param>
+/// <param name="PairedUtc">
+/// When this app last paired the service with the phone's signature on the pairing, which is what lets the service ask
+/// for this person's approval. Null for a service paired by an app that kept no such date (before 1.2.6), and for one
+/// that has only sent requests.
+/// </param>
 public sealed record ConnectedService(
     string AppId,
     string AppName,
@@ -44,4 +50,42 @@ public sealed record ConnectedService(
     string? AppIconUrl,
     DateTimeOffset FirstSeenUtc,
     DateTimeOffset LastSeenUtc,
-    int RequestCount);
+    int RequestCount,
+    DateTimeOffset? PairedUtc = null)
+{
+    /// <summary>
+    /// Whether the person should pair this service once more. True only for the service this build can pair
+    /// (<paramref name="pairableAppId"/>), with no signed pairing on record since this phone paired its bootloader
+    /// (<paramref name="bootloaderPairedAt"/>): the key a signed pairing leaves is kept by the bootloader it went
+    /// through, so one from before says nothing of this one. Every other row is a caller this app never paired, the
+    /// demo's among them.
+    /// </summary>
+    public bool NeedsPairingAgain(string? pairableAppId, DateTimeOffset bootloaderPairedAt)
+        => !string.IsNullOrEmpty(pairableAppId) && AppId == pairableAppId
+           && (PairedUtc is not { } paired || paired < bootloaderPairedAt);
+
+    /// <summary>The list after a request from, or (with <paramref name="paired"/>) a signed pairing with, this app. A
+    /// request never sets or takes back the pairing's date.</summary>
+    public static List<ConnectedService> Seen(
+        IReadOnlyList<ConnectedService> services, Protocol.V04.AppContext app, DateTimeOffset now, bool paired)
+    {
+        var list = new List<ConnectedService>(services);
+        var at = list.FindIndex(s => s.AppId == app.AppId);
+        var before = at < 0
+            ? new ConnectedService(app.AppId, app.AppName, string.Empty, null, null, now, now, 0)
+            : list[at];
+        var after = before with
+        {
+            // The consumer may have changed how it shows itself since it was last seen.
+            AppName = app.AppName,
+            AppDescription = app.AppDescription ?? string.Empty,
+            AppUrl = app.AppUrl,
+            AppIconUrl = app.AppIconUrl,
+            LastSeenUtc = now,
+            RequestCount = before.RequestCount + 1,
+            PairedUtc = paired ? now : before.PairedUtc,
+        };
+        if (at < 0) list.Add(after); else list[at] = after;
+        return list;
+    }
+}

@@ -43,6 +43,8 @@
    recto:// route (canonical demo URL banked in the App Review
    note). *@
 @inject IBiometricsAvailability Biometrics
+@inject IDeviceSettings DeviceSettings
+@inject INotificationSettings Notifications
 @inject NavigationManager Nav
 @* Build 12 (2026-07-11, wave-C consumer): silent-push wake signal. A native
    push (Android RectoFirebaseMessagingService / iOS
@@ -113,8 +115,8 @@
             <div class="rec-vault-empty">
                 <div class="rec-vault-empty-title">No services connected yet</div>
                 <div class="rec-vault-empty-body">
-                    Open a service that uses Recto on the web and tap
-                    <strong>Pair my phone</strong> in your account settings.
+                    Open a service that uses Recto on another screen and start
+                    pairing a phone in your account settings there.
                     Point your camera at the QR code it shows — your phone
                     will guide you through the rest. Once paired, your
                     services appear here and signing requests can reach you.
@@ -149,6 +151,29 @@
                     <div class="rec-service-row-activity">@FormatRelativeTime(svc.LastSeenUtc)</div>
                     <span class="rec-service-row-chevron">›</span>
                 </button>
+
+                @* The bootloader keeps the key a person's approvals are checked against when that person's phone signs
+                   the service's pairing (hard rule 14.12). An app before 1.2.4 did not sign it, and the refusal goes to
+                   the service that asked, so the phone says it here. A service's page may offer a new code only once the
+                   old pairing is taken off there. *@
+                @if (!IsDemoMode && svc.NeedsPairingAgain(DefaultConsumerAppId, _paired.PairedAt))
+                {
+                    <div class="alert alert-warning small text-start mb-2" role="status">
+                        <div>
+                            Pair this service once more so it can ask for your approval. Your pairing and recovery
+                            phrase stay.
+                        </div>
+                        <div class="mt-1">
+                            If its page shows this phone as paired, unpair it there first; the button opens the page.
+                            Then open the page on another screen, start pairing a phone in your account settings, and
+                            point this phone's camera at the new code.
+                        </div>
+                        @* The service this app pairs with, never the name and address a request brought: those are the
+                           bootloader's word, and this sends the person somewhere to scan a code. *@
+                        <a class="btn btn-lg btn-outline-secondary w-100 mt-2" href="@DefaultConsumerBaseUrl"
+                           target="_blank" rel="noopener noreferrer">Open @DefaultConsumerAppName</a>
+                    </div>
+                }
 
                 @* Per-service info panel (v1 scope decision b — full
                    AppContext + paired-since + total requests). Opens
@@ -312,35 +337,35 @@
             <div class="rec-pairing-body">
                 @if (string.IsNullOrEmpty(_pairServiceSuccessMessage))
                 {
-                    <p class="text-muted small mb-3">
-                        Start a "Connect a phone" or "Pair Recto" flow on a service
-                        that supports Recto pairing, then type the 8-character code
-                        it shows below. Your master pubkey gets cryptographically
-                        bound to your account on that service &mdash; operator-
-                        approved at signing time.
-                    </p>
+                    @* The code comes by a scan alone: what the phone signs names more than the code (the pairing
+                       record), so a typed one cannot be paired and no field asks for it. *@
+                    <div id="pair-service-code" tabindex="-1">
+                        @if (_pairServiceCode.Length > 0)
+                        {
+                            <p class="small text-start mb-3">
+                                Tap Connect. Your phone will ask for your face or fingerprint. After that,
+                                @_pairServiceTargetName can ask for your approval here.
+                            </p>
+                        }
+                        else
+                        {
+                            <p class="small text-start mb-3">
+                                To connect, open @_pairServiceTargetName on another screen, start pairing a phone in your
+                                account settings, and point this phone's camera at the code.
+                            </p>
+                        }
+                    </div>
                     <dl class="small text-start text-muted mb-3">
                         <dt class="fw-normal">Service</dt>
                         <dd class="fw-semibold">@_pairServiceTargetName</dd>
-                        <dt class="fw-normal">Service URL</dt>
+                        <dt class="fw-normal">Address</dt>
                         <dd class="text-break"><code>@DefaultConsumerBaseUrl</code></dd>
+                        @if (_pairServiceCode.Length > 0)
+                        {
+                            <dt class="fw-normal">Code</dt>
+                            <dd><code>@_pairServiceCode</code></dd>
+                        }
                     </dl>
-                    <div class="mb-3 text-start">
-                        <label for="pair-service-code" class="form-label small">Pairing code</label>
-                        <input id="pair-service-code"
-                               type="text"
-                               inputmode="text"
-                               maxlength="8"
-                               autocomplete="off"
-                               autocapitalize="characters"
-                               spellcheck="false"
-                               placeholder="XXXXXXXX"
-                               class="form-control form-control-lg text-center text-uppercase"
-                               style="letter-spacing: 0.4em; font-variant-numeric: tabular-nums;"
-                               disabled="@_pairServiceBusy"
-                               @bind="_pairServiceCode"
-                               @bind:event="oninput" />
-                    </div>
                     @* Build 6 (2026-06-02): in-app QR scan button retired.
                        OS Camera + recto://pair URL-scheme deep-link is the
                        canonical scan path on both iOS and Android. See the
@@ -360,7 +385,7 @@
                         }
                         else
                         {
-                            <span>Pair with @_pairServiceTargetName</span>
+                            <span>Connect</span>
                         }
                     </button>
                     @if (_pairServiceFingerprint is not null)
@@ -374,7 +399,8 @@
                     @if (!string.IsNullOrEmpty(_pairServiceError))
                     {
                         <div class="alert alert-danger small mt-3 mb-0 text-start" role="alert">
-                            @_pairServiceError
+                            <strong>@(_pairServiceErrorTitle ?? FailureWords.NotPaired)</strong>
+                            <div>@_pairServiceError</div>
                         </div>
                         @if (_pairServicePhraseUnreadable)
                         {
@@ -396,7 +422,7 @@
                 else
                 {
                     <div class="alert alert-success small text-start mb-3" role="status">
-                        <strong>✓ Paired</strong>
+                        <strong>@_pairServiceSuccessTitle</strong>
                         <div class="mt-2">@_pairServiceSuccessMessage</div>
                         @if (_pairServiceFingerprint is not null)
                         {
@@ -418,7 +444,7 @@
         } @* close @if (!IsDemoMode) — Phase H Pair-a-service is hidden in demo mode *@
     }
 
-    <p class="rec-tagline">Phone-resident vault for your services' secrets.</p>
+    <p class="rec-tagline">Approve what your services ask, from your phone.</p>
 
     @if (_paired is not null)
     {
@@ -441,11 +467,14 @@
                     <div class="alert alert-info small py-2 mb-3" role="status">
                         <div class="mb-2">
                             <strong>Demo mode active.</strong> No real
-                            bootloader is connected — the synthetic pending
-                            request below lets you exercise the approval
-                            flow with a real biometric + Secure Enclave
-                            signature.
+                            bootloader is connected, and the request below is
+                            an example. Approve asks for your face or
+                            fingerprint if this phone has one set up for Recto.
                         </div>
+                        @if (_demoApprovedUnsigned)
+                        {
+                            <div class="mb-2" role="status">Approved in the demo. No face or fingerprint was checked.</div>
+                        }
                         <button type="button"
                                 class="btn btn-sm btn-outline-primary"
                                 disabled="@_busy"
@@ -661,11 +690,28 @@
                     </div>
                 }
 
+                @if (_keyRefusal.Text is { } refused)
+                {
+                    <div class="alert alert-warning small text-start mb-3 d-flex align-items-start gap-2" role="alert">
+                        <div class="flex-grow-1">
+                            <strong>@_keyRefusal.Title</strong>
+                            <div class="text-muted">@refused</div>
+                            @if (DeviceSettings.CanOpenFor(_biometrics.Status))
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
+                                        @onclick="OpenDeviceSettingsAsync">Open Settings</button>
+                            }
+                        </div>
+                        <button type="button" class="btn-close ms-1" aria-label="Dismiss"
+                                @onclick="_keyRefusal.Clear"></button>
+                    </div>
+                }
+
                 @if (!string.IsNullOrEmpty(_pollingError))
                 {
                     <div class="alert alert-warning small text-start mb-3 d-flex align-items-start gap-2" role="alert">
                         <div class="flex-grow-1">
-                            <strong>Couldn't reach the bootloader.</strong>
+                            <strong>@_pollingErrorTitle</strong>
                             <div class="text-muted">@_pollingError</div>
                             <div class="text-muted">Last heard from the bootloader: @LastHeard.Describe(_lastHeardAt, DateTimeOffset.UtcNow)</div>
                         </div>
@@ -676,6 +722,15 @@
                         </button>
                         <button type="button" class="btn-close ms-1" aria-label="Dismiss"
                                 @onclick="() => _pollingError = null"></button>
+                    </div>
+                }
+
+                @if (NotificationsOff)
+                {
+                    <div class="alert alert-secondary small text-start mb-3 d-flex align-items-center gap-2" role="status">
+                        <div class="flex-grow-1">Notifications are off, so open Recto to see what is waiting.</div>
+                        <button type="button" class="btn btn-lg btn-outline-secondary"
+                                @onclick="Notifications.OpenAsync">Settings</button>
                     </div>
                 }
 
@@ -1856,31 +1911,89 @@
     {
         <div class="card shadow-sm" style="max-width: 28rem; width: 100%;">
             <div class="card-body p-4">
-                <h2 class="h5 mb-3">Not paired yet</h2>
+                @{
+                    // The address and the code: open on an ordinary pairing, folded where a scanned code filled them.
+                    RenderFragment pairingFields =
+                        @<div>
+                            @* Build 5: bootloader URL field auto-collapses when the
+                               demo code "000000" is typed. Visual confirmation the
+                               demo path is the right input — reviewer sees the URL
+                               field vanish + the cyan banner now glows brighter,
+                               confirming the demo path is active. *@
+                            <div class="mb-3 text-start"
+                                 style="@(IsDemoPairAttempt ? "display: none;" : "")">
+                                <label for="bootloader-url" class="form-label small">Bootloader URL</label>
+                                <input id="bootloader-url"
+                                       type="url"
+                                       autocomplete="off"
+                                       placeholder="https://recto-bootloader.example.com"
+                                       class="form-control"
+                                       disabled="@_busy"
+                                       @bind="_bootloaderUrl"
+                                       @bind:event="oninput" />
+                            </div>
 
-                @* Build 7 (banked 2026-06-02 night): end-user first-pair
-                   ceremony banner. Renders ABOVE the App Store reviewer
-                   demo banner when the user came in via a Service-kind QR
-                   with bootstrap_bootloader + bootstrap_pair_code (the
-                   canonical end-user flow). The bootloader URL +
-                   bootloader-pair code fields are already pre-filled from
-                   the QR; this banner just explains what's about to
-                   happen so the single tap on Pair feels intentional. *@
+                            @if (IsDemoPairAttempt)
+                            {
+                                <div class="alert alert-success small mb-3 text-start" role="alert">
+                                    <strong>Demo mode active.</strong> Tap <strong>@(_firstPairCeremonyActive ? "Connect" : "Pair")</strong>
+                                    to enter demo mode. No server is needed. Face ID / Touch ID
+                                    asks if this phone has it set up.
+                                </div>
+                            }
+
+                            <div class="mb-3 text-start">
+                                <label for="pairing-code" class="form-label small">Pairing code</label>
+                                <input id="pairing-code"
+                                       type="text"
+                                       inputmode="numeric"
+                                       maxlength="6"
+                                       autocomplete="off"
+                                       placeholder="000000"
+                                       class="form-control form-control-lg text-center"
+                                       style="letter-spacing: 0.4em; font-variant-numeric: tabular-nums;"
+                                       disabled="@_busy"
+                                       @bind="_pairingCode"
+                                       @bind:event="oninput" />
+                            </div>
+                        </div>;
+                }
+                @* A service's code was scanned: the code and the address came with it, so the page says what will happen
+                   and folds every field under Advanced. The address stays in view: it is what the person can check. *@
                 @if (_firstPairCeremonyActive)
                 {
-                    <div class="alert mb-3 text-start" role="alert"
-                         style="background: rgba(25, 135, 84, 0.18);
-                                border: 1px solid var(--bs-success, #198754);
-                                color: #d1f5dd;">
-                        <strong style="color: #ffffff;">Pair with @FirstPairServiceHostname?</strong>
-                        We'll pair your phone with this service so signing
-                        requests for your account can reach this device.
-                        Tap <strong style="color: #ffffff;">Pair</strong> below to confirm —
-                        your bootloader URL and pairing code have been
-                        pre-filled from the QR you scanned. The biometric
-                        prompt will fire to generate your phone's signing
-                        key.
+                    <h2 class="h5 mb-3">Connect your phone</h2>
+                    <p class="mb-3 text-start">
+                        Tap Connect. Your phone will ask for your face or fingerprint. After that, this service can ask
+                        for your approval here.
+                    </p>
+                    <p class="small text-start mb-3">It may ask up to three times. Confirm each one.</p>
+                    @* What the code says, and nothing more: anyone can make a code, so the service this app was built for
+                       is not shown as if the code had proven it. *@
+                    <div class="alert alert-secondary text-start mb-3" role="note">
+                        <div class="small">The code connects this phone through</div>
+                        <div class="fw-semibold text-break">@(AddressToCheck.Of(_bootloaderUrl) ?? _bootloaderUrl)</div>
+                        <div class="small mt-2">
+                            Go on only if you opened your service's page yourself and scanned the code there.
+                            @if (HasKnownConsumer)
+                            {
+                                <span>This app pairs with @DefaultConsumerAppName at
+                                <span class="text-break">@AddressToCheck.Of(DefaultConsumerBaseUrl)</span>. The code does
+                                not prove that it came from there.</span>
+                            }
+                        </div>
                     </div>
+                }
+                else
+                {
+                    <h2 class="h5 mb-3">Not paired yet</h2>
+                    <p class="mb-3 text-start">
+                        To connect, open your service on another screen, choose Pair my phone, and point this phone's
+                        camera at the code.
+                    </p>
+                    <p class="text-muted small text-start mb-3">
+                        A service may word it differently: look for pairing a phone in your account settings.
+                    </p>
                 }
 
                 @* Build 5 (2026-06-02): App Store reviewer demo banner
@@ -1926,63 +2039,35 @@
                     Unpair all bootloaders.
                 </div>
 
-                @* Build 7 (banked 2026-06-02 night): hide the operator-
-                   targeted "Real pairing" hint during the first-pair
-                   ceremony. End users coming from a Service-kind QR
-                   don't need to know about running recto v0.4 register
-                   on a server — their downstream consumer hosts a
-                   managed bootloader and minted the codes for them. *@
+                @if (_firstPairCeremonyActive)
+                {
+                    <details class="text-start mb-3">
+                        <summary class="small text-muted">Advanced</summary>
+                        <div class="mt-2">@pairingFields</div>
+                        <p class="text-muted small mb-2">
+                            Signing algorithm: <code>@EnclaveKeys.Algorithm</code>
+                        </p>
+                        <button type="button" class="btn btn-lg btn-outline-secondary w-100"
+                                disabled="@_busy" @onclick="LeaveFirstPairCeremony">
+                            Pair another way
+                        </button>
+                    </details>
+                }
+                else
+                {
+                    @pairingFields
+                    <details class="text-start mb-3">
+                        <summary class="small text-muted">Advanced</summary>
+                        <p class="text-muted small mt-2 mb-0">
+                            If you run your own bootloader, enter its URL and the
+                            6-digit pairing code above. Run <code>recto v0.4 register</code>
+                            on the server to mint one.
+                        </p>
+                    </details>
+                }
+
                 @if (!_firstPairCeremonyActive)
                 {
-                    <p class="text-muted small mb-4">
-                        Real pairing: enter your Recto bootloader's URL and
-                        the 6-digit pairing code. Run <code>recto v0.4 register</code>
-                        on the server to mint one.
-                    </p>
-                }
-
-                @* Build 5: bootloader URL field auto-collapses when the
-                   demo code "000000" is typed. Visual confirmation the
-                   demo path is the right input — reviewer sees the URL
-                   field vanish + the cyan banner now glows brighter,
-                   confirming the demo path is active. *@
-                <div class="mb-3 text-start"
-                     style="@(IsDemoPairAttempt ? "display: none;" : "")">
-                    <label for="bootloader-url" class="form-label small">Bootloader URL</label>
-                    <input id="bootloader-url"
-                           type="url"
-                           autocomplete="off"
-                           placeholder="https://recto-bootloader.example.com"
-                           class="form-control"
-                           disabled="@_busy"
-                           @bind="_bootloaderUrl"
-                           @bind:event="oninput" />
-                </div>
-
-                @if (IsDemoPairAttempt)
-                {
-                    <div class="alert alert-success small mb-3 text-start" role="alert">
-                        <strong>Demo mode active.</strong> Tap <strong>Pair</strong>
-                        to enter demo mode. Face ID / Touch ID will prompt for real;
-                        no server required.
-                    </div>
-                }
-
-                <div class="mb-3 text-start">
-                    <label for="pairing-code" class="form-label small">Pairing code</label>
-                    <input id="pairing-code"
-                           type="text"
-                           inputmode="numeric"
-                           maxlength="6"
-                           autocomplete="off"
-                           placeholder="000000"
-                           class="form-control form-control-lg text-center"
-                           style="letter-spacing: 0.4em; font-variant-numeric: tabular-nums;"
-                           disabled="@_busy"
-                           @bind="_pairingCode"
-                           @bind:event="oninput" />
-                </div>
-
                 <details class="text-start mb-3">
                     <summary class="small text-muted">Test device</summary>
                     <label for="test-device-code" class="form-label small mt-2">
@@ -2026,14 +2111,27 @@
                     }
                 </details>
 
-                <div class="form-check text-start mb-3">
-                    <input id="pair-as-recovery" class="form-check-input" type="checkbox"
-                           disabled="@_busy" @bind="_pairAsRecovery" />
-                    <label for="pair-as-recovery" class="form-check-label small">
-                        Pair as the <strong>recovery</strong> device
-                        <span class="text-muted">(high-consequence operations only; leave off for the everyday phone)</span>
-                    </label>
-                </div>
+                <details class="text-start mb-3">
+                    <summary class="small text-muted">@(_pairAsRecovery ? "Recovery device (on)" : "Recovery device")</summary>
+                    <div class="form-check mt-2">
+                        <input id="pair-as-recovery" class="form-check-input" type="checkbox"
+                               disabled="@_busy" @bind="_pairAsRecovery" />
+                        <label for="pair-as-recovery" class="form-check-label small">
+                            Pair as the <strong>recovery</strong> device
+                            <span class="text-muted">(for the bootloader's owner, high-consequence operations only; leave off
+                            for the everyday phone. A code from a service you use pairs the same with it on or off.)</span>
+                        </label>
+                    </div>
+                </details>
+                }
+
+                @if (_notifications == NotificationsStatus.NotAsked && !IsDemoPairAttempt)
+                {
+                    <p class="small text-muted text-start mb-3">
+                        Recto can show a notice when something waits for your approval. Your phone will ask about this
+                        after you tap @(_firstPairCeremonyActive ? "Connect" : "Pair").
+                    </p>
+                }
 
                 @if (_slotQuestion is not null)
                 {
@@ -2072,24 +2170,18 @@
                     }
                     else
                     {
-                        <span>Pair</span>
+                        <span>@(_firstPairCeremonyActive ? "Connect" : "Pair")</span>
                     }
                 </button>
 
                 @if (!string.IsNullOrEmpty(_errorMessage))
                 {
-                    @* Build 5 (2026-06-02): route _errorMessage through
-                       EnclaveErrors.TranslateRectoEnclaveError to map raw
-                       OSStatus / LAError / Android KeyStore exception
-                       text to user-readable actionable strings. The Apple
-                       reviewer's rejection of Build 4 was triggered by a
-                       raw OSStatus -25293 dump landing here when biometric
-                       wasn't enrolled. Translation surfaces "Open iOS
-                       Settings → Face ID & Passcode and enroll Face ID"
-                       instead. Sister of the EnclaveErrors helper banked
-                       in Recto.Shared/Services/EnclaveErrors.cs. *@
                     <div class="alert alert-danger small mt-3 mb-0 text-start" role="alert">
-                        @EnclaveErrors.TranslateRectoEnclaveError(_errorMessage)
+                        @if (_errorTitle is not null)
+                        {
+                            <strong>@_errorTitle</strong>
+                        }
+                        <div>@_errorMessage</div>
                     </div>
                 }
 
@@ -2108,22 +2200,32 @@
                     </div>
                 }
 
-                @if (_biometricsStatusMessage is not null)
+                @if (_biometricsStatusMessage is not null && !IsDemoPairAttempt)
                 {
-                    @* Build 5: pre-flight biometric availability warning.
-                       Banked from IBiometricsAvailability.CheckAsync run
-                       at OnInitializedAsync + every render. Shows ONLY
-                       when status != Available + status != Unknown
-                       (Unknown silently falls through so keygen path
-                       surfaces the real error). *@
+                    @* What the device says of its biometric: read when the page
+                       opens, when the app comes back, and at the tap. It stops
+                       a pairing and never the demo, so it is not said to someone
+                       who typed the demo's code. *@
                     <div class="alert alert-warning small mt-3 mb-0 text-start" role="alert">
                         @_biometricsStatusMessage
+                        @if (!_firstPairCeremonyActive)
+                        {
+                            <div class="mt-1">The demo above works without a face or fingerprint.</div>
+                        }
+                        @if (DeviceSettings.CanOpenFor(_biometrics.Status))
+                        {
+                            <button type="button" class="btn btn-lg btn-outline-secondary w-100 mt-2"
+                                    @onclick="OpenDeviceSettingsAsync">Open Settings</button>
+                        }
                     </div>
                 }
 
-                <p class="text-muted small mt-3 mb-0 text-start">
-                    Signing algorithm: <code>@EnclaveKeys.Algorithm</code>
-                </p>
+                @if (!_firstPairCeremonyActive)
+                {
+                    <p class="text-muted small mt-3 mb-0 text-start">
+                        Signing algorithm: <code>@EnclaveKeys.Algorithm</code>
+                    </p>
+                }
             </div>
         </div>
     }
@@ -2297,6 +2399,7 @@
     private bool _busy;
     private string _busyText = string.Empty;
     private string? _errorMessage;
+    private string? _errorTitle;   // the cause, over _errorMessage; a pairing sets both
 
     // Build 7 (banked 2026-06-02 night): end-user first-pair ceremony
     // state. Populated by ProcessPairDeepLinkPayloadAsync when an unpaired
@@ -2306,9 +2409,8 @@
     // Pair my phone surface). When _firstPairCeremonyActive is true:
     //   - The bootloader-pair form fields are pre-filled (_bootloaderUrl
     //     + _pairingCode from the QR's bootstrap_* fields).
-    //   - A first-pair banner renders above the pair card explaining
-    //     "Pair with <service hostname>? We'll pair your phone with
-    //     this service so signing requests can reach this device."
+    //   - The page says what Connect does and shows the address in the
+    //     code (AddressToCheck), the one thing the person can check.
     //   - HandlePairClick's post-success branch detects
     //     _pendingServicePairCodeAfterFirstPair + auto-fires the Phase H
     //     service-pair flow with the carried code. Single user tap
@@ -2321,30 +2423,18 @@
     // (success, failure, manual cancel). Null = no service-pair pending.
     private string? _pendingServicePairCodeAfterFirstPair;
 
-    // Build 7 (2026-06-02 night): derives a human-readable service hostname
-    // from the carried bootstrap_bootloader URL for the first-pair
-    // confirmation banner. Falls back to a generic phrase on parse failure
-    // so the banner never renders empty. We surface the bootloader's host
-    // (the consumer-domain DNS name visible in the QR's URL) rather than
-    // any service brand name, because the QR-emit consumer is the only
-    // side that knows the brand string, and v1 of the wire contract
-    // doesn't carry it — the host string IS the user-facing trust
-    // anchor for "where is this taking me?".
-    private string FirstPairServiceHostname
-    {
-        get
-        {
-            if (string.IsNullOrEmpty(_bootloaderUrl)) return "this service";
-            try { return new Uri(_bootloaderUrl).Host; }
-            catch { return "this service"; }
-        }
-    }
-
-    // Build 5 (2026-06-02): pre-flight biometric availability warning.
-    // Populated by RefreshBiometricsStatusAsync on OnInitializedAsync +
-    // after any pairing state change. Null = no warning to show.
-    // See IBiometricsAvailability.GetUserMessage for the mapping table.
+    // What the device says of its biometric (EnclaveErrors.Words), and the
+    // answer it was said from. Null = nothing stops this phone.
+    private BiometricsAnswer _biometrics;
     private string? _biometricsStatusMessage;
+
+    // What the phone says of this app's notifications: read as the page opens, when the app comes back and after a
+    // pairing. Never asks.
+    private NotificationsStatus _notifications;
+    private bool NotificationsOff => _notifications == NotificationsStatus.Off && !IsDemoMode;
+
+    // The demo's request was approved on a phone that checked no face or fingerprint.
+    private bool _demoApprovedUnsigned;
 
     private PairingState? _paired;
 
@@ -2453,13 +2543,18 @@
     // during an approve was unreadable. _errorPhase names the path about to set it; the poll loop is the default.
     private string _closedCardsRendered = string.Empty;   // the closed-window cards the last render showed as closed
     private string? _pollingErrorValue;
+    // The last card this phone could not sign, in a panel of its own: a good poll clears _pollingError and never this.
+    private readonly KeyRefusalNotice _keyRefusal = new();
     private string _errorPhase = "poll";
+    private string? _pollingErrorTitle;
     private string? _pollingError
     {
         get => _pollingErrorValue;
         set
         {
             _pollingErrorValue = value;
+            _pollingErrorTitle = value is null ? null
+                : _errorPhase == "page" ? "That did not work." : FailureWords.PollTitle(value);
             RecentErrors.Record(_errorPhase, value);
         }
     }
@@ -2470,14 +2565,16 @@
 
     // What the panels above the cards say, as drawn: as one comes, goes or changes its words, every card moves. Asked as
     // the page is drawn, above the cards. The code's countdown is one line of one length and moves nothing.
-    private (string? Totp, string? Title, string? Identity, string? Polling) _panelsDrawn;
+    private (string? Totp, string? Title, string? Identity, string? Refusal, string? Polling, bool Notices) _panelsDrawn;
 
     private void HoldAsPanelsMove(bool totp)
     {
         static string? Said(string? text) => string.IsNullOrEmpty(text) ? null : text;
         var panels = (totp ? $"{_lastTotpAlias}/{_lastTotpCode}/{_totpCopied}" : null,
             Said(_identityError) is null ? null : $"{_identityErrorTitle}/{_reverifying}", Said(_identityError),
-            Said(_pollingError) is { } polling ? $"{polling}/{_retrying}" : null);
+            _keyRefusal.Text is { } refused
+                ? $"{_keyRefusal.Title}/{refused}/{DeviceSettings.CanOpenFor(_biometrics.Status)}" : null,
+            Said(_pollingError) is { } polling ? $"{polling}/{_retrying}" : null, NotificationsOff);
         if (panels == _panelsDrawn) return;
         _panelsDrawn = panels;
         Cards.HoldFrom();
@@ -2600,7 +2697,9 @@
     }
     private string _pairServiceBusyText = string.Empty;
     private string? _pairServiceError;
+    private string? _pairServiceErrorTitle;   // null reads as "Not paired."
     private string? _pairServiceSuccessMessage;
+    private string? _pairServiceSuccessTitle;
     // The fingerprint of the key being paired, in the form the consumer's page shows it.
     private string? _pairServiceFingerprint;
     // Opens the panel once a pairing starts, so its fingerprint is in view even when a scan started it.
@@ -2735,14 +2834,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Build 5 (2026-06-02): pre-flight biometric availability check.
-        // Runs ONCE on mount + every time RefreshBiometricsStatusAsync is
-        // invoked (after Start fresh, after pairing state change). Without
-        // this, an iPhone with no Face ID enrolled would reach the
-        // Secure Enclave keygen call + fail with OSStatus -25293, which
-        // is what Apple's reviewer hit in Build 4 — banner now surfaces
-        // the action ("Enroll Face ID in Settings") proactively.
+        // Said before anyone taps Pair; the tap asks the device again.
         await RefreshBiometricsStatusAsync(CancellationToken.None);
+        _ = RefreshNotificationsAsync();
 
         var current = await Pairing.GetCurrentAsync(CancellationToken.None);
         if (current.IsSuccess)
@@ -2835,6 +2929,9 @@
         PushTokenRefresh.RefreshRequested += _pushTokenRefreshHandler;
         _appResumeHandler = OnAppResumed;
         AppResume.Resumed += _appResumeHandler;
+        // Again, now that a change is heard: Android asks its notification question as the app opens, and the answer may
+        // have come before this.
+        _ = RefreshNotificationsAsync();
         PushTokenRefresh.TryConsumeDue();
         KickPushTokenSync();
 
@@ -2893,7 +2990,15 @@
         if (_disposed) return;
         _ = InvokeAsync(async () =>
         {
-            if (_disposed || _paired is null || IsDemoMode) return;
+            if (_disposed) return;
+            _ = RefreshNotificationsAsync();
+            // Paired or not: a card's "did not sign" goes once the person has put the device right.
+            if (!_busy)
+            {
+                await RefreshBiometricsStatusAsync(CancellationToken.None);
+                StateHasChanged();
+            }
+            if (_paired is null || IsDemoMode) return;
             PushTokenRefresh.TryConsumeDue();
             KickPushTokenSync();
             if (_pollCts is null)
@@ -3035,8 +3140,13 @@
                 _pairingCode = deepLink.BootstrapPairCode!;
                 _pendingServicePairCodeAfterFirstPair = deepLink.Code.ToUpperInvariant();
                 StashPairRecordFields(deepLink);
+                // These are not shown while a service's code is paired, so nothing typed in them before is sent unseen.
+                _testDeviceCode = string.Empty;
+                _resetCode = string.Empty;
+                _resetCodeOpen = false;
+                _pairAsRecovery = false;
                 _firstPairCeremonyActive = true;
-                _errorMessage = null;
+                ForgetTheLastCodesWords();
                 StateHasChanged();
                 return;
             }
@@ -3052,6 +3162,8 @@
                 StashPairRecordFields(deepLink);
                 _pairServiceError = null;
                 _pairServiceSuccessMessage = null;
+                _pairServiceOpen = true;
+                StateHasChanged();
                 // Auto-open the "Pair a service" <details> accordion
                 // via JS interop so the pre-filled code is
                 // immediately visible to the user (otherwise they'd
@@ -3084,6 +3196,9 @@
             // the operator can unpair via Settings and re-scan.
             if (_paired is null)
             {
+                // Its own code and address: a service's code scanned before is not carried into this pairing.
+                _firstPairCeremonyActive = false;
+                _pendingServicePairCodeAfterFirstPair = null;
                 // An owner reset's code goes to its own field, shown grouped; six digits go where they always did.
                 if (PairingCodeShape.IsResetCode(deepLink.Code))
                 {
@@ -3103,7 +3218,7 @@
                 {
                     _bootloaderUrl = deepLink.BootloaderUrl;
                 }
-                _errorMessage = null;
+                ForgetTheLastCodesWords();
                 // Bootloader-pair form is the unpaired-state main
                 // screen -- no accordion to open, no scroll needed.
                 // The pre-filled values appear immediately on the
@@ -3113,26 +3228,95 @@
         }
     }
 
-    // Build 5 (2026-06-02): pre-flight biometric availability probe.
-    // Called from OnInitializedAsync + after any pairing state change.
-    // Updates _biometricsStatusMessage so the Pair card surfaces a clear
-    // actionable warning when the device's biometric subsystem isn't
-    // ready. NoneEnrolled / NoPasscode are the cases that triggered
-    // Apple's Build 4 rejection (raw OSStatus -25293 dumped to the
-    // alert-danger card mid-keygen).
+    // Asked when the page opens, when the app comes back (the person may have
+    // been to Settings) and after a key act failed. Never prompts. The same
+    // answer leaves the words as they stand, with what they say of the code.
     private async Task RefreshBiometricsStatusAsync(CancellationToken ct)
     {
+        BiometricsAnswer now = default;   // Unknown: it stops nothing, and the key act answers for itself.
         try
         {
-            var status = await Biometrics.CheckAsync(ct);
-            _biometricsStatusMessage = IBiometricsAvailability.GetUserMessage(status);
+            now = await Biometrics.CheckAsync(ct);
         }
         catch (Exception)
         {
-            // Biometric probe failed — leave message null so keygen
-            // surfaces the actual error via EnclaveErrors.Translate.
-            _biometricsStatusMessage = null;
+            // Unknown.
         }
+        if (now == _biometrics) return;
+        _biometrics = now;
+        _biometricsStatusMessage = EnclaveErrors.Words(now);
+        _keyRefusal.DeviceSays(now);
+    }
+
+    // Beside whatever else is going on: nothing waits for the answer.
+    private async Task RefreshNotificationsAsync()
+    {
+        try
+        {
+            var now = await Notifications.ReadAsync();
+            if (_disposed || now == _notifications) return;
+            _notifications = now;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception)
+        {
+            // The line stays as it was.
+        }
+    }
+
+    // A new code was scanned: what was said of the last one ("used") is not true of it. The device's own state stands.
+    private void ForgetTheLastCodesWords()
+    {
+        _errorMessage = null;
+        _biometricsStatusMessage = EnclaveErrors.Words(_biometrics);
+    }
+
+    // Back to the ordinary pairing page, with nothing of the scanned code left in it.
+    private void LeaveFirstPairCeremony()
+    {
+        _firstPairCeremonyActive = false;
+        _pendingServicePairCodeAfterFirstPair = null;
+        _pairServiceRecordCode = _pairServiceSubject = null;
+        _pairServiceNotAfter = null;
+        _bootloaderUrl = DemoBootloaderUrl;
+        _pairingCode = string.Empty;
+        ForgetTheLastCodesWords();
+    }
+
+    private Task OpenDeviceSettingsAsync() => DeviceSettings.OpenForAsync(_biometrics.Status);
+
+    // A card's key act failed on this phone: nothing went to the bootloader.
+    private async Task ShowKeyRefusalAsync(Error error)
+    {
+        await RefreshBiometricsStatusAsync(CancellationToken.None);
+        _keyRefusal.Show(error);
+        RecentErrors.Record(_errorPhase, error.Message);
+    }
+
+    // A card's answer failed for another reason. Held until it is read: the next good poll would clear a poll's error.
+    private void ShowCardFailure(FailureWords words)
+    {
+        _keyRefusal.Show(words);
+        RecentErrors.Record(_errorPhase, $"{words.Title} {words.Text}");
+    }
+
+    private void ShowPairingFailure(Error error) => (_errorTitle, _errorMessage) = FailureWords.Pairing(error);
+
+    private void ShowServicePairingFailure(Error error)
+        => (_pairServiceErrorTitle, _pairServiceError) = FailureWords.Pairing(error);
+
+    // A pairing stopped before it registered. The device's own state is said once, in the panel that carries the way
+    // to Settings; any other reason in the error panel. Each says what became of the code.
+    private async Task ShowPairingStopAsync(Error refusal, PairingCodeFate fate)
+    {
+        await RefreshBiometricsStatusAsync(CancellationToken.None);
+        if (refusal.Message == EnclaveErrors.Words(_biometrics))
+        {
+            _biometricsStatusMessage = PairingOpening.WithCode(refusal.Message, fate);
+            return;
+        }
+        ShowPairingFailure(refusal);
+        _errorMessage = PairingOpening.WithCode(_errorMessage!, fate);
     }
 
     // Build 5 (2026-06-02): "Start fresh" button on the demo-mode paired
@@ -3186,10 +3370,9 @@
             _pending.Clear(); _lastPendingFingerprint = null;
             _connectedServices = Array.Empty<ConnectedService>();
             _pairServiceHighlightedAppId = null;
-            _bootloaderUrl = DemoBootloaderUrl;
-            _pairingCode = string.Empty;
+            // The demo may have been entered from a scanned code's page, and "/" does not make this page anew.
+            LeaveFirstPairCeremony();
             _resetCode = string.Empty;
-            _errorMessage = null;
             await RefreshBiometricsStatusAsync(CancellationToken.None);
 
             // Force a re-render by navigating to "/" — works on both
@@ -3215,6 +3398,7 @@
         }
         var removed = await Unpair.RemoveIdentityKeyAsync(KeyAlias, CancellationToken.None);
         _offerNewIdentityKey = _confirmNewIdentityKey = false;
+        _errorTitle = null;
         _errorMessage = removed.Status == UnpairAllStatus.Completed
             ? "The old key is gone. Pair again with a new pairing code."
             : removed.Message;
@@ -3258,6 +3442,7 @@
     private async Task HandlePairClick()
     {
         _errorMessage = null;
+        _errorTitle = FailureWords.NotPaired;   // until a cause is known
         _offerNewIdentityKey = _confirmNewIdentityKey = false;
         _busy = true;
         // The slot is DECIDED AT THE TAP. Two biometric prompts sit between
@@ -3266,6 +3451,7 @@
         // the checkbox; reading the bound field afterwards made the operator
         // re-tick it between prompts (measured 2026-09-21, iOS 17.1.1).
         var slot = _pairAsRecovery ? "recovery" : "primary";
+        var codeUsed = false;
         // The TOFU window opens here, for this bootloader's host only, and
         // closes in the finally below (the 2026-09-25 review, fail-open-pinning).
         try { Pinning.BeginPairing(new Uri(_bootloaderUrl).Host); } catch { /* a bad URL fails at the first request */ }
@@ -3309,98 +3495,27 @@
                 return;
             }
 
-            await SetBusyTextAsync("Contacting bootloader...");
-            var challengeResult = await BootloaderClient.GetRegistrationChallengeAsync(
-                _bootloaderUrl, codeToSend, CancellationToken.None);
-            if (challengeResult.IsFailure)
-            {
-                _errorMessage = challengeResult.Error.Message;
-                return;
-            }
-            var challenge = challengeResult.Value;
-
-            await SetBusyTextAsync("Preparing identity key...");
-            var existsResult = await EnclaveKeys.KeyExistsAsync(KeyAlias, CancellationToken.None);
-            EnclavePublicKey publicKey;
-            // A key that was made for a try no bootloader ever had is made again, for this one's challenge; every
-            // other key is reused.
-            var remake = EnclaveKeys.AttestsAtCreation
-                && IdentityKeyJournal.MayReplace(await Pairing.GetIdentityKeyJournalAsync(CancellationToken.None));
-            if (existsResult.IsSuccess && existsResult.Value && !remake)
-            {
-                var pubResult = await EnclaveKeys.GetPublicKeyAsync(KeyAlias, CancellationToken.None);
-                if (pubResult.IsFailure)
-                {
-                    _errorMessage = pubResult.Error.Message;
-                    return;
-                }
-                publicKey = pubResult.Value;
-            }
-            else
-            {
-                await Pairing.SetIdentityKeyJournalAsync(IdentityKeyJournal.New, CancellationToken.None);
-                var genResult = await EnclaveKeys.GenerateAttestedAsync(
-                    KeyAlias, DeviceEvidence.AndroidChallenge(challenge.ChallengeB64u), CancellationToken.None);
-                if (genResult.IsFailure)
-                {
-                    _errorMessage = genResult.Error.Message;
-                    return;
-                }
-                publicKey = genResult.Value;
-            }
-
-            await SetBusyTextAsync("Awaiting biometric approval...");
-            // Canonical challenge-signing convention (Build 9 fix): sign the
-            // LITERAL ASCII BYTES of the base64url challenge string -- the
-            // same bytes the bootloader's verifier checks
-            // (payload=challenge.encode("ascii")). Pre-Build-9 binaries
-            // base64url-DECODED the challenge first and only paired because
-            // the server carries a temporary decode-fallback leniency in
-            // verify_signature; that leniency is scheduled for removal once
-            // this build saturates the store rollout. Do NOT reintroduce
-            // Base64UrlDecode here.
-            var challengeBytes = System.Text.Encoding.ASCII.GetBytes(challenge.ChallengeB64u);
-            var signResult = await EnclaveKeys.SignAsync(KeyAlias, challengeBytes, CancellationToken.None);
-            if (signResult.IsFailure)
-            {
-                _errorMessage = signResult.Error.Message;
-                return;
-            }
-
-            // THE POLL KEY (hard rule 14.2, 2026-09-21). A second,
-            // enclave-resident, NON-gated key signs this phone's reads so the
-            // identity key -- per-use biometric-gated -- never signs a poll
-            // tick. Regenerated at every pairing (a pairing is the one moment
-            // the operator is present to delegate), then delegated by ONE
-            // identity-key signature over PollSigning.BuildDelegationPayload.
-            // Fail-CLOSED: the bootloader refuses a registration without a
-            // delegated poll key (rule 14.2), so a phone that cannot mint or
-            // delegate one does not pair -- it says why here, instead of
-            // failing at the register call with the server's words.
-            await SetBusyTextAsync("Preparing poll key...");
-            var pollGen = await EnclaveKeys.GenerateDeviceKeyAsync(PollSigning.PollKeyAlias, CancellationToken.None);
-            if (pollGen.IsFailure)
-            {
-                _errorMessage = $"Could not create the poll key: {pollGen.Error.Message}";
-                return;
-            }
-            var pollPubB64u = Base64UrlEncode(pollGen.Value.PublicKey);
-            // Runs while the person answers the next prompt; the challenge's minute is short.
-            var evidenceTask = DeviceEvidenceAsync(
-                challenge.ChallengeB64u, Base64UrlEncode(publicKey.PublicKey), pollPubB64u);
-            await SetBusyTextAsync("Awaiting biometric approval (poll key)...");
-            var delegation = await EnclaveKeys.SignAsync(
+            // The device is asked, and every key and signature that can be made without the challenge is made, before
+            // the code is sent (PairingOpening): a phone that cannot use its biometric costs no code.
+            var opening = await new PairingOpening(EnclaveKeys, Biometrics, Pairing).RunAsync(
                 KeyAlias,
-                PollSigning.BuildDelegationPayload(Base64UrlEncode(publicKey.PublicKey), pollPubB64u),
+                () => BootloaderClient.GetRegistrationChallengeAsync(_bootloaderUrl, codeToSend, CancellationToken.None),
+                DeviceEvidenceAsync,
+                SetBusyTextAsync,
                 CancellationToken.None);
-            if (delegation.IsFailure)
+            if (opening.Opened is not { } opened)
             {
-                _errorMessage = delegation.Error.Message;
+                await ShowPairingStopAsync(opening.Refusal!, opening.Code);
                 return;
             }
-            var pollDelegationB64u = Base64UrlEncode(delegation.Value);
+            codeUsed = true;
+            var publicKey = opened.Identity;
+            var pollPubB64u = Base64UrlEncode(opened.PollPublicKey);
 
-            await SetBusyTextAsync("Fetching push token...");
+            // iOS puts its notification question here, once: said first, and nothing is said when it will not ask.
+            await SetBusyTextAsync(_notifications == NotificationsStatus.NotAsked
+                ? "Recto can show a notice when something waits for your approval. Your phone will ask next."
+                : "Getting ready...");
             // Best-effort and bounded: a push-token failure is non-fatal --
             // pairing still works, the bootloader just falls back to the 3s
             // poll cycle for this phone -- and the fetch gives up after
@@ -3417,6 +3532,7 @@
                 pushToken = pushResult.Value.Token;
                 pushPlatform = pushResult.Value.Platform;
             }
+            _ = RefreshNotificationsAsync();
 
             await SetBusyTextAsync("Registering with bootloader...");
             var deviceLabel = $"Recto / {FormFactor.GetFormFactor()}";
@@ -3427,20 +3543,20 @@
                 SupportedAlgorithms: new[] { publicKey.Algorithm },
                 V04Protocol: V04Protocol.Version,
                 RegistrationProof: new RegistrationProof(
-                    Challenge: challenge.ChallengeB64u,
-                    SignatureB64u: Base64UrlEncode(signResult.Value)),
+                    Challenge: opened.Challenge.ChallengeB64u,
+                    SignatureB64u: Base64UrlEncode(opened.ChallengeSignature)),
                 PushToken: pushToken,
                 PushPlatform: pushPlatform,
                 PollPublicKeyB64u: pollPubB64u,
-                PollKeyDelegationB64u: pollDelegationB64u,
+                PollKeyDelegationB64u: Base64UrlEncode(opened.PollDelegation),
                 Slot: slot,
-                DeviceEvidence: await evidenceTask,
+                DeviceEvidence: await opened.Evidence,
                 TestDeviceCode: string.IsNullOrWhiteSpace(_testDeviceCode) ? null : _testDeviceCode.Trim());
 
             var registerResult = await RegisterAsync(request);
             if (registerResult.IsFailure)
             {
-                _errorMessage = registerResult.Error.Message;
+                ShowPairingFailure(registerResult.Error);
                 return;
             }
 
@@ -3476,7 +3592,7 @@
                 registerResult = await RegisterAsync(request with { SlotReplaceB64u = Base64UrlEncode(claim.Value) });
                 if (registerResult.IsFailure)
                 {
-                    _errorMessage = registerResult.Error.Message;
+                    ShowPairingFailure(registerResult.Error);
                     return;
                 }
             }
@@ -3628,6 +3744,13 @@
         finally
         {
             Pinning.EndPairing();
+            // The bootloader spent the code on the challenge: whatever stopped the pairing after that, the same code
+            // does not open another.
+            if (codeUsed && _paired is null && _errorMessage is not null
+                && !_errorMessage.Contains("new code", StringComparison.OrdinalIgnoreCase))
+            {
+                _errorMessage = PairingOpening.WithCode(_errorMessage, PairingCodeFate.Used);
+            }
             _busy = false;
             _busyText = string.Empty;
             StateHasChanged();
@@ -3707,7 +3830,10 @@
         }
         else
         {
-            var genResult = await EnclaveKeys.GenerateAsync(KeyAlias, CancellationToken.None);
+            // A keystore that cannot say is not taken to hold no key: making one removes the one before it.
+            var genResult = existsResult.IsSuccess
+                ? await EnclaveKeys.GenerateAsync(KeyAlias, CancellationToken.None)
+                : Result.Failure<EnclavePublicKey>(existsResult.Error);
             if (genResult.IsSuccess)
             {
                 publicKey = genResult.Value;
@@ -3768,6 +3894,7 @@
         }
 
         _paired = pairedState;
+        _demoApprovedUnsigned = false;
         // Surface one synthetic SingleSign pending request so the
         // reviewer can also exercise the approve flow with another
         // real biometric prompt. ApproveSingleSignAsync detects
@@ -3842,7 +3969,7 @@
             ChildArgv0: "recto-app-review-demo",
             RequestedAtUnix: DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             OperationDescription:
-                "Demo sign request — your biometric will fire the Secure Enclave for real, but the result stays on this device.",
+                "Demo sign request. The result stays on this device.",
             PayloadHashB64u: hashB64u,
             AppContext: demoAppContext);
         return new PendingRequest(
@@ -3901,6 +4028,7 @@
             return;
         }
         _pairServiceError = null;
+        _pairServiceErrorTitle = null;
         _pairServiceFingerprint = null;
         _pairServicePhraseUnreadable = false;
         _pairServiceBusy = true;
@@ -3969,7 +4097,8 @@
             }
             if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _pairServiceNotAfter.Value)
             {
-                _pairServiceError = "This pairing code has expired. Start a new pairing and scan again.";
+                _pairServiceErrorTitle = "This code has expired.";
+                _pairServiceError = "Get a new code from the service and scan it.";
                 return;
             }
             var record = new DevicesPairRecord(
@@ -4053,7 +4182,7 @@
                 CancellationToken.None);
             if (identity.IsFailure)
             {
-                _pairServiceError = "Couldn't verify it's you: " + identity.Error.Message;
+                _pairServiceError = $"Couldn't verify it's you: {identity.Error.Message} Your code was not used.";
                 return;
             }
             var signResult = await EthSigner.SignDigestAsync(
@@ -4088,7 +4217,7 @@
                 ActiveBootloaderUrl, pairReq, CancellationToken.None);
             if (pairResp.IsFailure)
             {
-                _pairServiceError = pairResp.Error.Message;
+                ShowServicePairingFailure(pairResp.Error);
                 return;
             }
 
@@ -4102,9 +4231,9 @@
             if (resp.Status < 200 || resp.Status >= 300)
             {
                 var consumerReason = TryExtractConsumerErrorReason(resp.Body);
-                _pairServiceError = string.IsNullOrEmpty(consumerReason)
-                    ? $"{DefaultConsumerAppName} returned HTTP {resp.Status} — pairing rejected."
-                    : $"{DefaultConsumerAppName} rejected the pair: {consumerReason}";
+                ShowServicePairingFailure(Error.Failure(string.IsNullOrEmpty(consumerReason)
+                    ? $"{DefaultConsumerAppName} answered HTTP {resp.Status}."
+                    : $"{DefaultConsumerAppName}: {consumerReason}"));
                 return;
             }
 
@@ -4125,16 +4254,16 @@
                 AppUrl: DefaultConsumerBaseUrl,
                 AppIconUrl: DefaultConsumerAppIconUrl,
                 AppVersion: null);
-            await Registry.RecordObservedAsync(appContext, CancellationToken.None);
+            // Paired, with this phone's signature on it: the row stops asking for one.
+            await Registry.RecordPairedAsync(appContext, CancellationToken.None);
             var refreshed = await Registry.GetAllAsync(CancellationToken.None);
             if (refreshed.IsSuccess)
             {
                 _connectedServices = refreshed.Value;
             }
             _pairServiceHighlightedAppId = DefaultConsumerAppId;
-            _pairServiceSuccessMessage =
-                $"Your master pubkey is now bound to your {DefaultConsumerAppName} account. " +
-                $"You can sign in to {DefaultConsumerAppName} on any browser; this device is the signer.";
+            (_pairServiceSuccessTitle, _pairServiceSuccessMessage) =
+                FailureWords.Paired(DefaultConsumerAppName, resp.Body);
             _pairServiceCode = string.Empty;
             _pairServiceRecordCode = null;
             _pairServiceSubject = null;
@@ -4209,6 +4338,7 @@
             _resetCode = string.Empty;
             _errorMessage = null;
             _pollingError = null;
+            _keyRefusal.Clear();
             _lastTotpCode = null;
             _lastTotpAlias = null;
             _lastTotpAt = null;
@@ -4235,7 +4365,7 @@
         if (CapabilityWindowClosed(req) is { } closedAt)
         {
             _errorPhase = "approve/window";
-            _pollingError = $"This card's window closed at {closedAt}; nothing was sent. The bridge re-cards on its next sweep.";
+            ShowCardFailure(FailureWords.WindowClosed(closedAt));
             _errorPhase = "poll";
             StateHasChanged();
             return;
@@ -4246,11 +4376,12 @@
             // A tap as the card came to where it stands was meant for what stood there.
             if (judged.Block == Recto.Shared.Capability.CardBlock.Held) return;
             _errorPhase = "approve/card";
-            _pollingError = judged.Text;
+            ShowCardFailure(FailureWords.Unsigned(judged.Text ?? "This card could not be approved as it stands."));
             _errorPhase = "poll";
             StateHasChanged();
             return;
         }
+        _keyRefusal.Clear();
         _processingRequestId = req.RequestId;
         _errorPhase = $"approve/respond ({req.Kind})";
         StateHasChanged();
@@ -4308,7 +4439,7 @@
                     await ApproveProfileRevokeDeviceAsync(req);
                     break;
                 default:
-                    _pollingError = $"Cannot approve unknown request kind '{req.Kind}'.";
+                    ShowCardFailure(FailureWords.Unsigned($"Cannot approve unknown request kind '{req.Kind}'."));
                     break;
             }
         }
@@ -4316,7 +4447,8 @@
         {
             // An approve that THROWS used to reach Blazor's unhandled-error bar with no record of which step; the
             // response may already be on the bootloader (the card will clear on the next poll if so). Said, kept.
-            _pollingError = $"{ex.GetType().Name}: {ex.Message}";
+            ShowCardFailure(new FailureWords("Something went wrong while approving.",
+                $"If the request goes away by itself, your answer arrived. ({ex.GetType().Name}: {ex.Message})"));
         }
         finally
         {
@@ -4335,22 +4467,22 @@
         var msgKind = req.Context.BtcMessageKind;
         if (string.IsNullOrEmpty(msgKind))
         {
-            _pollingError = "btc_sign request missing btc_message_kind.";
+            ShowCardFailure(FailureWords.Unsigned("btc_sign request missing btc_message_kind."));
             return;
         }
         if (msgKind != BtcMessageKind.MessageSigning)
         {
-            _pollingError = $"btc_sign kind '{msgKind}' is not yet implemented; only message_signing is wired today.";
+            ShowCardFailure(FailureWords.Unsigned($"btc_sign kind '{msgKind}' is not yet implemented; only message_signing is wired today."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.BtcMessageText))
         {
-            _pollingError = "btc_sign message_signing request missing btc_message_text.";
+            ShowCardFailure(FailureWords.Unsigned("btc_sign message_signing request missing btc_message_text."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "btc_sign request missing payload_hash_b64u (Ed25519 envelope binding).";
+            ShowCardFailure(FailureWords.Unsigned("btc_sign request missing payload_hash_b64u (Ed25519 envelope binding)."));
             return;
         }
 
@@ -4375,7 +4507,7 @@
         try { payloadHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -4383,7 +4515,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, payloadHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4407,7 +4539,7 @@
             BtcKeyAlias, derivationPath, network, coin, req.Context.BtcMessageText!, CancellationToken.None);
         if (signResult.IsFailure)
         {
-            _pollingError = signResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(signResult.Error.Message));
             return;
         }
         var compactSigBase64 = signResult.Value;
@@ -4423,7 +4555,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -4438,22 +4570,22 @@
         var msgKind = req.Context.EdMessageKind;
         if (string.IsNullOrEmpty(msgKind))
         {
-            _pollingError = "ed_sign request missing ed_message_kind.";
+            ShowCardFailure(FailureWords.Unsigned("ed_sign request missing ed_message_kind."));
             return;
         }
         if (msgKind != EdMessageKind.MessageSigning)
         {
-            _pollingError = $"ed_sign kind '{msgKind}' is not yet implemented; only message_signing is wired today.";
+            ShowCardFailure(FailureWords.Unsigned($"ed_sign kind '{msgKind}' is not yet implemented; only message_signing is wired today."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.EdMessageText))
         {
-            _pollingError = "ed_sign message_signing request missing ed_message_text.";
+            ShowCardFailure(FailureWords.Unsigned("ed_sign message_signing request missing ed_message_text."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "ed_sign request missing payload_hash_b64u (Ed25519 envelope binding).";
+            ShowCardFailure(FailureWords.Unsigned("ed_sign request missing payload_hash_b64u (Ed25519 envelope binding)."));
             return;
         }
 
@@ -4461,7 +4593,7 @@
         // wire means the launcher built a malformed request — bail loud.
         if (string.IsNullOrEmpty(req.Context.EdChain))
         {
-            _pollingError = "ed_sign request missing ed_chain (sol/xlm/xrp).";
+            ShowCardFailure(FailureWords.Unsigned("ed_sign request missing ed_chain (sol/xlm/xrp)."));
             return;
         }
         var chain = req.Context.EdChain!;
@@ -4474,7 +4606,7 @@
         try { payloadHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -4482,7 +4614,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, payloadHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4507,7 +4639,7 @@
             EdKeyAlias, chain, derivationPath, req.Context.EdMessageText!, CancellationToken.None);
         if (signResult.IsFailure)
         {
-            _pollingError = signResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(signResult.Error.Message));
             return;
         }
         var edSignature = signResult.Value.SignatureBase64;
@@ -4525,7 +4657,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -4540,34 +4672,34 @@
         var msgKind = req.Context.EthMessageKind;
         if (string.IsNullOrEmpty(msgKind))
         {
-            _pollingError = "eth_sign request missing eth_message_kind.";
+            ShowCardFailure(FailureWords.Unsigned("eth_sign request missing eth_message_kind."));
             return;
         }
         if (msgKind != EthMessageKind.PersonalSign
             && msgKind != EthMessageKind.TypedData
             && msgKind != EthMessageKind.Transaction)
         {
-            _pollingError = $"eth_sign kind '{msgKind}' is not recognized.";
+            ShowCardFailure(FailureWords.Unsigned($"eth_sign kind '{msgKind}' is not recognized."));
             return;
         }
         if (msgKind == EthMessageKind.PersonalSign && string.IsNullOrEmpty(req.Context.EthMessageText))
         {
-            _pollingError = "eth_sign personal_sign request missing eth_message_text.";
+            ShowCardFailure(FailureWords.Unsigned("eth_sign personal_sign request missing eth_message_text."));
             return;
         }
         if (msgKind == EthMessageKind.TypedData && string.IsNullOrEmpty(req.Context.EthTypedDataJson))
         {
-            _pollingError = "eth_sign typed_data request missing eth_typed_data_json.";
+            ShowCardFailure(FailureWords.Unsigned("eth_sign typed_data request missing eth_typed_data_json."));
             return;
         }
         if (msgKind == EthMessageKind.Transaction && string.IsNullOrEmpty(req.Context.EthTransactionJson))
         {
-            _pollingError = "eth_sign transaction request missing eth_transaction_json.";
+            ShowCardFailure(FailureWords.Unsigned("eth_sign transaction request missing eth_transaction_json."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "eth_sign request missing payload_hash_b64u (Ed25519 envelope binding).";
+            ShowCardFailure(FailureWords.Unsigned("eth_sign request missing payload_hash_b64u (Ed25519 envelope binding)."));
             return;
         }
 
@@ -4580,7 +4712,7 @@
         try { payloadHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -4588,7 +4720,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, payloadHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4636,7 +4768,7 @@
         }
         if (signResult.IsFailure)
         {
-            _pollingError = signResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(signResult.Error.Message));
             return;
         }
         var rsvHex = signResult.Value;
@@ -4652,7 +4784,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -4671,7 +4803,7 @@
         var msgKind = req.Context.TronMessageKind;
         if (string.IsNullOrEmpty(msgKind))
         {
-            _pollingError = "tron_sign request missing tron_message_kind.";
+            ShowCardFailure(FailureWords.Unsigned("tron_sign request missing tron_message_kind."));
             return;
         }
         if (msgKind != TronMessageKind.MessageSigning)
@@ -4679,17 +4811,17 @@
             // tron_message_kind="transaction" is reserved at the
             // protocol layer (recto.bootloader.state.new_tron refuses
             // it). The phone-side check here is belt-and-suspenders.
-            _pollingError = $"tron_sign kind '{msgKind}' is not yet supported (only 'message_signing' is wired).";
+            ShowCardFailure(FailureWords.Unsigned($"tron_sign kind '{msgKind}' is not yet supported (only 'message_signing' is wired)."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.TronMessageText))
         {
-            _pollingError = "tron_sign message_signing request missing tron_message_text.";
+            ShowCardFailure(FailureWords.Unsigned("tron_sign message_signing request missing tron_message_text."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "tron_sign request missing payload_hash_b64u (Ed25519 envelope binding).";
+            ShowCardFailure(FailureWords.Unsigned("tron_sign request missing payload_hash_b64u (Ed25519 envelope binding)."));
             return;
         }
 
@@ -4702,7 +4834,7 @@
         try { payloadHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -4710,7 +4842,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, payloadHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4722,7 +4854,7 @@
             TronKeyAlias, derivationPath, req.Context.TronMessageText!, CancellationToken.None);
         if (signResult.IsFailure)
         {
-            _pollingError = signResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(signResult.Error.Message));
             return;
         }
         var rsvHex = signResult.Value;
@@ -4738,7 +4870,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -4767,17 +4899,17 @@
         // requesting agent to fetch via /v0.4/capability/result/<id>.
         if (string.IsNullOrEmpty(req.Context.CapHeaderB64))
         {
-            _pollingError = "capability_request missing cap_header_b64.";
+            ShowCardFailure(FailureWords.Unsigned("capability_request missing cap_header_b64."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.CapPayloadB64))
         {
-            _pollingError = "capability_request missing cap_payload_b64.";
+            ShowCardFailure(FailureWords.Unsigned("capability_request missing cap_payload_b64."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "capability_request missing payload_hash_b64u (Ed25519 envelope binding).";
+            ShowCardFailure(FailureWords.Unsigned("capability_request missing payload_hash_b64u (Ed25519 envelope binding)."));
             return;
         }
 
@@ -4794,7 +4926,7 @@
         }
         catch (Exception ex)
         {
-            _pollingError = $"Could not compute signing-input digest: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not compute signing-input digest: {ex.Message}"));
             return;
         }
 
@@ -4802,7 +4934,7 @@
         try { envelopeHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
 
@@ -4813,7 +4945,7 @@
             // to sign — this could indicate a tampering attempt or a
             // protocol bug; either way, the operator's consent on the
             // envelope wouldn't bind to the JWS we're about to produce.
-            _pollingError = "capability_request payload_hash_b64u does not match SHA-256(cap_header_b64.cap_payload_b64). Refusing to sign.";
+            ShowCardFailure(FailureWords.Unsigned("capability_request payload_hash_b64u does not match SHA-256(cap_header_b64.cap_payload_b64). Refusing to sign."));
             return;
         }
 
@@ -4823,7 +4955,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, envelopeHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4841,13 +4973,13 @@
             EthKeyAlias, derivationPath, reconstructedDigest, CancellationToken.None);
         if (capSignResult.IsFailure)
         {
-            _pollingError = capSignResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(capSignResult.Error.Message));
             return;
         }
         var capSig = capSignResult.Value;
         if (capSig.Length != 64)
         {
-            _pollingError = $"SignDigestAsync returned {capSig.Length} bytes; expected 64 (raw r||s).";
+            ShowCardFailure(FailureWords.Unsigned($"SignDigestAsync returned {capSig.Length} bytes; expected 64 (raw r||s)."));
             return;
         }
 
@@ -4862,7 +4994,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         _errorPhase = "approve/refresh";   // the response landed; what follows is the re-read, and a failure here is NOT a failed approve
@@ -4898,19 +5030,19 @@
         // the Profile row with derived_pubkey_hex.
         if (string.IsNullOrEmpty(req.Context.CapPayloadB64))
         {
-            _pollingError = "profile_create missing cap_payload_b64.";
+            ShowCardFailure(FailureWords.Unsigned("profile_create missing cap_payload_b64."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "profile_create missing payload_hash_b64u.";
+            ShowCardFailure(FailureWords.Unsigned("profile_create missing payload_hash_b64u."));
             return;
         }
         if (req.Context.CandidateDerivationPurpose is null
             || req.Context.CandidateDerivationCoinType is null
             || req.Context.CandidateDerivationIndex is null)
         {
-            _pollingError = "profile_create missing candidate derivation purpose/coin_type/index.";
+            ShowCardFailure(FailureWords.Unsigned("profile_create missing candidate derivation purpose/coin_type/index."));
             return;
         }
 
@@ -4927,13 +5059,13 @@
             EthKeyAlias, childPath, CancellationToken.None);
         if (derivePubResult.IsFailure)
         {
-            _pollingError = derivePubResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(derivePubResult.Error.Message));
             return;
         }
         var childPubkeyBytes = derivePubResult.Value;
         if (childPubkeyBytes.Length != 64)
         {
-            _pollingError = $"Child pubkey derivation returned {childPubkeyBytes.Length} bytes; expected 64 (raw X||Y).";
+            ShowCardFailure(FailureWords.Unsigned($"Child pubkey derivation returned {childPubkeyBytes.Length} bytes; expected 64 (raw X||Y)."));
             return;
         }
         var childPubkeyHex = BytesToHexLower(childPubkeyBytes);
@@ -4951,14 +5083,14 @@
             EthKeyAlias, masterDerivationPath, CancellationToken.None);
         if (ownMaster.IsFailure)
         {
-            _pollingError = ownMaster.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(ownMaster.Error.Message));
             return;
         }
         var inputCheck = Recto.Shared.Capability.ProfileSigningInput.ProfileCreate(
             req, BytesToHexLower(ownMaster.Value), childPubkeyHex);
         if (!inputCheck.Ok)
         {
-            _pollingError = inputCheck.Refusal;
+            ShowCardFailure(FailureWords.Unsigned(inputCheck.Refusal!));
             return;
         }
         var fullDigest = inputCheck.Digest!;
@@ -4968,7 +5100,7 @@
         try { envelopeHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -4976,7 +5108,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, envelopeHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -4992,13 +5124,13 @@
             EthKeyAlias, masterDerivationPath, fullDigest, CancellationToken.None);
         if (masterSignResult.IsFailure)
         {
-            _pollingError = masterSignResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(masterSignResult.Error.Message));
             return;
         }
         var masterSig = masterSignResult.Value;
         if (masterSig.Length != 64)
         {
-            _pollingError = $"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s).";
+            ShowCardFailure(FailureWords.Unsigned($"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s)."));
             return;
         }
 
@@ -5017,7 +5149,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5049,22 +5181,22 @@
         // appends new_phone_id to the profile's device_ids tuple.
         if (string.IsNullOrEmpty(req.Context.CapPayloadB64))
         {
-            _pollingError = "profile_add_device missing cap_payload_b64.";
+            ShowCardFailure(FailureWords.Unsigned("profile_add_device missing cap_payload_b64."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "profile_add_device missing payload_hash_b64u.";
+            ShowCardFailure(FailureWords.Unsigned("profile_add_device missing payload_hash_b64u."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.AddevProfileId))
         {
-            _pollingError = "profile_add_device missing addev_profile_id.";
+            ShowCardFailure(FailureWords.Unsigned("profile_add_device missing addev_profile_id."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.AddevNewPhoneId))
         {
-            _pollingError = "profile_add_device missing addev_new_phone_id.";
+            ShowCardFailure(FailureWords.Unsigned("profile_add_device missing addev_new_phone_id."));
             return;
         }
 
@@ -5079,14 +5211,14 @@
             EthKeyAlias, masterDerivationPath, CancellationToken.None);
         if (ownMaster.IsFailure)
         {
-            _pollingError = ownMaster.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(ownMaster.Error.Message));
             return;
         }
         var inputCheck = Recto.Shared.Capability.ProfileSigningInput.AddDevice(
             req, BytesToHexLower(ownMaster.Value));
         if (!inputCheck.Ok)
         {
-            _pollingError = inputCheck.Refusal;
+            ShowCardFailure(FailureWords.Unsigned(inputCheck.Refusal!));
             return;
         }
         var fullDigest = inputCheck.Digest!;
@@ -5096,7 +5228,7 @@
         try { envelopeHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -5104,7 +5236,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, envelopeHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -5120,13 +5252,13 @@
             EthKeyAlias, masterDerivationPath, fullDigest, CancellationToken.None);
         if (masterSignResult.IsFailure)
         {
-            _pollingError = masterSignResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(masterSignResult.Error.Message));
             return;
         }
         var masterSig = masterSignResult.Value;
         if (masterSig.Length != 64)
         {
-            _pollingError = $"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s).";
+            ShowCardFailure(FailureWords.Unsigned($"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s)."));
             return;
         }
 
@@ -5144,7 +5276,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5178,22 +5310,22 @@
         // device removal.
         if (string.IsNullOrEmpty(req.Context.CapPayloadB64))
         {
-            _pollingError = "profile_revoke_device missing cap_payload_b64.";
+            ShowCardFailure(FailureWords.Unsigned("profile_revoke_device missing cap_payload_b64."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "profile_revoke_device missing payload_hash_b64u.";
+            ShowCardFailure(FailureWords.Unsigned("profile_revoke_device missing payload_hash_b64u."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.RevdevProfileId))
         {
-            _pollingError = "profile_revoke_device missing revdev_profile_id.";
+            ShowCardFailure(FailureWords.Unsigned("profile_revoke_device missing revdev_profile_id."));
             return;
         }
         if (string.IsNullOrEmpty(req.Context.RevdevPhoneIdToRevoke))
         {
-            _pollingError = "profile_revoke_device missing revdev_phone_id_to_revoke.";
+            ShowCardFailure(FailureWords.Unsigned("profile_revoke_device missing revdev_phone_id_to_revoke."));
             return;
         }
 
@@ -5209,14 +5341,14 @@
             EthKeyAlias, masterDerivationPath, CancellationToken.None);
         if (ownMaster.IsFailure)
         {
-            _pollingError = ownMaster.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(ownMaster.Error.Message));
             return;
         }
         var inputCheck = Recto.Shared.Capability.ProfileSigningInput.RevokeDevice(
             req, BytesToHexLower(ownMaster.Value));
         if (!inputCheck.Ok)
         {
-            _pollingError = inputCheck.Refusal;
+            ShowCardFailure(FailureWords.Unsigned(inputCheck.Refusal!));
             return;
         }
         var fullDigest = inputCheck.Digest!;
@@ -5226,7 +5358,7 @@
         try { envelopeHash = Base64UrlDecode(req.Context.PayloadHashB64u!); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -5234,7 +5366,7 @@
         var enclaveSignResult = await EnclaveKeys.SignAsync(KeyAlias, envelopeHash, CancellationToken.None);
         if (enclaveSignResult.IsFailure)
         {
-            _pollingError = enclaveSignResult.Error.Message;
+            await ShowKeyRefusalAsync(enclaveSignResult.Error);
             return;
         }
 
@@ -5246,13 +5378,13 @@
             EthKeyAlias, masterDerivationPath, fullDigest, CancellationToken.None);
         if (masterSignResult.IsFailure)
         {
-            _pollingError = masterSignResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(masterSignResult.Error.Message));
             return;
         }
         var masterSig = masterSignResult.Value;
         if (masterSig.Length != 64)
         {
-            _pollingError = $"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s).";
+            ShowCardFailure(FailureWords.Unsigned($"SignDigestAsync returned {masterSig.Length} bytes; expected 64 (raw r||s)."));
             return;
         }
 
@@ -5269,7 +5401,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5289,7 +5421,7 @@
     {
         if (string.IsNullOrEmpty(req.Context.PayloadHashB64u))
         {
-            _pollingError = "single_sign request missing payload_hash_b64u.";
+            ShowCardFailure(FailureWords.Unsigned("single_sign request missing payload_hash_b64u."));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -5299,21 +5431,22 @@
         try { payloadHash = Base64UrlDecode(req.Context.PayloadHashB64u); }
         catch (Exception ex)
         {
-            _pollingError = $"Could not decode payload hash: {ex.Message}";
+            ShowCardFailure(FailureWords.Unsigned($"Could not decode payload hash: {ex.Message}"));
             return;
         }
         var signResult = await EnclaveKeys.SignAsync(KeyAlias, payloadHash, CancellationToken.None);
-        if (signResult.IsFailure)
+        // The demo's signature goes nowhere, so a phone with no biometric set up, or not allowed to this app, finishes
+        // the demo without one, as its pairing does. A person's own "no" to the prompt still leaves the card, there too.
+        if (signResult.IsFailure && !(IsDemoMode && !EnclaveErrors.PersonDidNotConfirm(signResult.Error)))
         {
-            _pollingError = signResult.Error.Message;
+            await ShowKeyRefusalAsync(signResult.Error);
             return;
         }
-        // App Review demo-mode short-circuit (banked 2026-05-22). The
-        // biometric prompt fired + Secure Enclave produced a real
-        // signature -- the reviewer saw the full UX. Drop the synthetic
-        // request from _pending and skip the HTTP response POST.
+        // App Review demo-mode short-circuit (banked 2026-05-22): drop the
+        // synthetic request from _pending and skip the HTTP response POST.
         if (IsDemoMode)
         {
+            _demoApprovedUnsigned = signResult.IsFailure;
             _processingText = "Approved (demo).";
             _pending = _pending.Where(p => p.RequestId != req.RequestId).ToList(); _lastPendingFingerprint = null;
             StateHasChanged();
@@ -5329,7 +5462,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5339,7 +5472,7 @@
     {
         if (string.IsNullOrEmpty(req.Context.TotpAlias) || string.IsNullOrEmpty(req.Context.TotpSecretB32))
         {
-            _pollingError = "totp_provision request missing totp_alias or totp_secret_b32.";
+            ShowCardFailure(FailureWords.Unsigned("totp_provision request missing totp_alias or totp_secret_b32."));
             return;
         }
         _processingText = "Storing secret...";
@@ -5354,7 +5487,7 @@
             CancellationToken.None);
         if (provisionResult.IsFailure)
         {
-            _pollingError = provisionResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(provisionResult.Error.Message));
             return;
         }
         _processingText = "Sending response...";
@@ -5366,7 +5499,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5376,7 +5509,7 @@
     {
         if (string.IsNullOrEmpty(req.Context.TotpAlias))
         {
-            _pollingError = "totp_generate request missing totp_alias.";
+            ShowCardFailure(FailureWords.Unsigned("totp_generate request missing totp_alias."));
             return;
         }
         _processingText = "Generating code...";
@@ -5385,7 +5518,7 @@
         var codeResult = await Totp.GenerateAsync(req.Context.TotpAlias, CancellationToken.None);
         if (codeResult.IsFailure)
         {
-            _pollingError = codeResult.Error.Message;
+            ShowCardFailure(FailureWords.Unsigned(codeResult.Error.Message));
             return;
         }
         _processingText = "Sending response...";
@@ -5398,7 +5531,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         _lastTotpCode = codeResult.Value;
@@ -5416,7 +5549,7 @@
             || (req.Context.SessionMaxUses ?? 0) <= 0
             || req.Context.SessionScope is not { Count: > 0 })
         {
-            _pollingError = "session_issuance request missing required context fields.";
+            ShowCardFailure(FailureWords.Unsigned("session_issuance request missing required context fields."));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -5425,7 +5558,7 @@
         var pubResult = await EnclaveKeys.GetPublicKeyAsync(KeyAlias, CancellationToken.None);
         if (pubResult.IsFailure)
         {
-            _pollingError = pubResult.Error.Message;
+            await ShowKeyRefusalAsync(pubResult.Error);
             return;
         }
         var iss = CapabilityJwtBuilder.Fingerprint(pubResult.Value.PublicKey);
@@ -5447,7 +5580,7 @@
             EnclaveKeys, KeyAlias, claims, CancellationToken.None);
         if (jwtResult.IsFailure)
         {
-            _pollingError = jwtResult.Error.Message;
+            await ShowKeyRefusalAsync(jwtResult.Error);
             return;
         }
         _processingText = "Sending response...";
@@ -5460,7 +5593,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5472,7 +5605,7 @@
             || string.IsNullOrEmpty(req.Context.WebAuthnOrigin)
             || string.IsNullOrEmpty(req.Context.WebAuthnChallengeB64u))
         {
-            _pollingError = "webauthn_assert request missing required context fields.";
+            ShowCardFailure(FailureWords.Unsigned("webauthn_assert request missing required context fields."));
             return;
         }
         _processingText = "Awaiting biometric...";
@@ -5489,7 +5622,7 @@
             CancellationToken.None);
         if (assertionResult.IsFailure)
         {
-            _pollingError = assertionResult.Error.Message;
+            await ShowKeyRefusalAsync(assertionResult.Error);
             return;
         }
 
@@ -5505,7 +5638,7 @@
             ActiveBootloaderUrl, req.RequestId, respondReq, CancellationToken.None);
         if (respondResult.IsFailure)
         {
-            _pollingError = respondResult.Error.Message;
+            ShowCardFailure(FailureWords.Answer(respondResult.Error));
             return;
         }
         await RefreshPendingAsync(CancellationToken.None);
@@ -5514,6 +5647,7 @@
     private async Task HandleDenyAsync(PendingRequest req)
     {
         if (_paired is null) return;
+        _keyRefusal.Clear();
         _processingRequestId = req.RequestId;
         _processingText = "Denying...";
         StateHasChanged();
@@ -5532,7 +5666,9 @@
             }
             if (await SendDenialAsync(req) is { } error)
             {
-                _pollingError = error.Message;
+                _errorPhase = "deny";
+                ShowCardFailure(FailureWords.Answer(error));
+                _errorPhase = "poll";
                 return;
             }
             await RefreshPendingAsync(CancellationToken.None);
@@ -5690,7 +5826,9 @@
         }
         catch (Exception ex)
         {
+            _errorPhase = "page";
             _pollingError = $"Clipboard copy failed: {ex.Message}";
+            _errorPhase = "poll";
         }
     }
 
@@ -5728,7 +5866,9 @@
         }
         catch (Exception ex)
         {
+            _errorPhase = "page";
             _pollingError = $"Clipboard copy failed: {ex.Message}";
+            _errorPhase = "poll";
         }
     }
 
@@ -5768,7 +5908,9 @@
         }
         catch (Exception ex)
         {
+            _errorPhase = "page";
             _pollingError = $"QR render failed: {ex.Message}";
+            _errorPhase = "poll";
         }
     }
 
@@ -5854,7 +5996,11 @@
     /// <summary>A user-vault card resolved: say so in the status line and re-poll so the card leaves.</summary>
     private async Task OnUserVaultResolvedAsync(string? line)
     {
-        if (!string.IsNullOrEmpty(line)) _pollingError = null;
+        if (!string.IsNullOrEmpty(line))
+        {
+            _pollingError = null;
+            _keyRefusal.Clear();
+        }
         await RefreshPendingAsync(CancellationToken.None);
     }
 

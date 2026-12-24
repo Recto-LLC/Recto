@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSFaceIDUsageDescription</key>
-    <string>Recto uses Face ID to confirm that you authorize each cryptographic signing operation against your services' secrets. Your private key never leaves the Secure Enclave.</string>
+    <string>Recto uses Face ID to confirm it is you before it signs an approval or a pairing with this phone's key.</string>
     <!--
       Build 6 (2026-06-02): NSCameraUsageDescription retired with the
       in-app QR scanner. OS Camera (system-controlled) handles QR

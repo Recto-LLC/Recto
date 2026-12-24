@@ -86,6 +86,16 @@ public class MainActivity : MauiAppCompatActivity
     }
 
     /// <summary>
+    /// The person answered the notification question. It only covers the app, which so never "resumes": the page is told
+    /// here, or it would go on saying what was true before the answer.
+    /// </summary>
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AndroidPushWakeNotice.PermissionRequestCode) InMemoryAppResumeSignal.SignalResumedGlobal();
+    }
+
+    /// <summary>
     /// Warm-launch entry point. Called by Android when the activity is
     /// already running and a new intent arrives (the user taps another
     /// recto:// URL while Recto Phone is foreground OR backgrounded).

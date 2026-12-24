@@ -20,7 +20,8 @@ namespace Recto.Platforms.AndroidImpl;
 /// </summary>
 public static class AndroidPushWakeNotice
 {
-    private const int PermissionRequestCode = 4125;
+    /// <summary>The question's number, by which the activity knows its answer.</summary>
+    public const int PermissionRequestCode = 4125;
 
     /// <summary>
     /// Makes the channel once. Safe on every start: an existing channel keeps
@@ -65,6 +66,25 @@ public static class AndroidPushWakeNotice
         catch
         {
             // Without the permission nothing is shown; the app and its polling are unaffected.
+        }
+    }
+
+    /// <summary>
+    /// Whether the system shows this app's notifications. Unknown in a build with no push, which shows none. Android has
+    /// no "not asked yet": before the person answers it says no.
+    /// </summary>
+    public static NotificationsStatus Status(Context context)
+    {
+        try
+        {
+            if (!PushIsSetUp(context)) return NotificationsStatus.Unknown;
+            if (context.GetSystemService(Context.NotificationService) is not NotificationManager manager)
+                return NotificationsStatus.Unknown;
+            return manager.AreNotificationsEnabled() ? NotificationsStatus.On : NotificationsStatus.Off;
+        }
+        catch
+        {
+            return NotificationsStatus.Unknown;
         }
     }
 

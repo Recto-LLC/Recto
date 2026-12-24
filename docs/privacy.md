@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # Privacy Policy — Recto Agentic
 
-**Last updated: 2026-11-25**
+**Last updated: 2026-12-23**
 
 Recto Agentic is a public open-source application (Apache 2.0) that
 serves as an operator-phone-as-root-of-trust authenticator. This
@@ -32,7 +32,7 @@ Recto Agentic stores the following data locally on your device only:
 - Your keys and your recovery phrase, protected by your device's secure hardware. The app shows the recovery phrase only after a biometric check, so that you can write it down. **Your keys and your recovery phrase are never transmitted to any server**, including the Recto developers.
 - The URLs of bootloaders you have paired with.
 - Per-pairing metadata required for signing operations (paired service identifier, public-facing branding the service supplied during pairing, the agent identities authorized to send you requests through that pairing).
-- A local history of signing requests you have approved or denied (for your reference; never transmitted off-device).
+- For each service that has paired or asked: when it was first and last seen, how many requests it has sent, and when you paired it (never transmitted off-device). The app keeps no history of what you approved or denied.
 
 You may delete any pairing at any time from within the app.
 

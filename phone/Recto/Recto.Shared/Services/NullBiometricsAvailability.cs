@@ -3,22 +3,12 @@ using System.Threading.Tasks;
 
 namespace Recto.Shared.Services;
 
-// ---------------------------------------------------------------------------
-// NullBiometricsAvailability — fallback for Windows + Mac Catalyst dev hosts.
-// ---------------------------------------------------------------------------
-//
-// On dev hosts (Windows + Mac Catalyst), there's no hardware Secure Enclave
-// or StrongBox. MauiProgram.cs registers SoftwareEnclaveKeyService on those
-// platforms in DEBUG builds only, which doesn't require biometric; a release
-// build registers NoHardwareKeyService, and pairing refuses by name. This
-// null impl reports Available so the Pair button stays enabled for dev
-// workflows.
-//
-// Banked Build 5 (2026-06-02) alongside the new IBiometricsAvailability
-// interface.
-
+/// <summary>
+/// Windows and Mac Catalyst. A DEBUG build signs with the software key service, which has no biometric; a release
+/// build registers <see cref="NoHardwareKeyService"/>, and pairing refuses by name.
+/// </summary>
 public sealed class NullBiometricsAvailability : IBiometricsAvailability
 {
-    public Task<BiometricsStatus> CheckAsync(CancellationToken ct) =>
-        Task.FromResult(BiometricsStatus.Available);
+    public Task<BiometricsAnswer> CheckAsync(CancellationToken ct) =>
+        Task.FromResult(new BiometricsAnswer(BiometricsStatus.Available, BiometricsKind.IosUnnamed));
 }

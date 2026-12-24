@@ -74,7 +74,13 @@ public sealed class MauiConnectedServiceRegistry : IConnectedServiceRegistry
         }
     }
 
-    public async Task<Result> RecordObservedAsync(AppContext? appContext, CancellationToken ct)
+    public Task<Result> RecordObservedAsync(AppContext? appContext, CancellationToken ct)
+        => RecordAsync(appContext, paired: false, ct);
+
+    public Task<Result> RecordPairedAsync(AppContext appContext, CancellationToken ct)
+        => RecordAsync(appContext, paired: true, ct);
+
+    private async Task<Result> RecordAsync(AppContext? appContext, bool paired, CancellationToken ct)
     {
         // No-op for unregistered agents. They render as "Unknown app" on the
         // approval card; they don't populate the vault home until the consumer
@@ -88,38 +94,7 @@ public sealed class MauiConnectedServiceRegistry : IConnectedServiceRegistry
         try
         {
             var list = await ReadInternalAsync(ct).ConfigureAwait(false);
-            var now = DateTimeOffset.UtcNow;
-            var idx = list.FindIndex(s => s.AppId == appContext.AppId);
-            if (idx >= 0)
-            {
-                // Upsert: refresh display fields (consumer may have updated
-                // their AppContext registration since last sight), bump
-                // LastSeenUtc + RequestCount.
-                var prev = list[idx];
-                list[idx] = prev with
-                {
-                    AppName = appContext.AppName,
-                    AppDescription = appContext.AppDescription ?? string.Empty,
-                    AppUrl = appContext.AppUrl,
-                    AppIconUrl = appContext.AppIconUrl,
-                    LastSeenUtc = now,
-                    RequestCount = prev.RequestCount + 1,
-                };
-            }
-            else
-            {
-                // First sight — create a fresh row.
-                list.Add(new ConnectedService(
-                    AppId: appContext.AppId,
-                    AppName: appContext.AppName,
-                    AppDescription: appContext.AppDescription ?? string.Empty,
-                    AppUrl: appContext.AppUrl,
-                    AppIconUrl: appContext.AppIconUrl,
-                    FirstSeenUtc: now,
-                    LastSeenUtc: now,
-                    RequestCount: 1));
-            }
-
+            list = ConnectedService.Seen(list, appContext, DateTimeOffset.UtcNow, paired);
             await WriteInternalAsync(list, ct).ConfigureAwait(false);
             return Result.Success();
         }

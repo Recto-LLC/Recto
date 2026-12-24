@@ -178,10 +178,9 @@ public static class MauiProgram
         builder.Services.AddSingleton<IScreenCaptureGuard, NullScreenCaptureGuard>();
 #endif
 
-        // Build 6 (2026-06-02): pre-flight biometric availability check
-        // (Build 5 keepsake) stays alive. The IQrScannerService block
-        // got retired with the in-app scanner (see file-top comment for
-        // the architectural rationale).
+        // Whether this app can use the device's biometric now, asked before a
+        // pairing code is sent and when a key act fails, and the page of
+        // Settings where that is put right.
         //
         // iOS biometric availability via LAContext.CanEvaluatePolicy.
         // Android biometric availability via AndroidX BiometricManager.
@@ -191,10 +190,16 @@ public static class MauiProgram
         //   (pair button gated at the call site anyway).
 #if IOS
         builder.Services.AddSingleton<IBiometricsAvailability, Recto.Platforms.iOSImpl.IosBiometricsAvailability>();
+        builder.Services.AddSingleton<IDeviceSettings, MauiDeviceSettings>();
+        builder.Services.AddSingleton<INotificationSettings, MauiNotificationSettings>();
 #elif ANDROID
         builder.Services.AddSingleton<IBiometricsAvailability, Recto.Platforms.AndroidImpl.AndroidBiometricsAvailability>();
+        builder.Services.AddSingleton<IDeviceSettings, MauiDeviceSettings>();
+        builder.Services.AddSingleton<INotificationSettings, MauiNotificationSettings>();
 #else
         builder.Services.AddSingleton<IBiometricsAvailability, NullBiometricsAvailability>();
+        builder.Services.AddSingleton<IDeviceSettings, NullDeviceSettings>();
+        builder.Services.AddSingleton<INotificationSettings, NullNotificationSettings>();
 #endif
 
         // Recto.Shared scaffold: validators, handler scan, IBootloaderClient typed HttpClient.

@@ -98,7 +98,11 @@
 		     owner reset's sixteen-character code; a stop for an out-of-date reply re-verifies on resume and
 		     the banners say when the bootloader was last heard; DataStore's native library is the rebuilt
 		     one. docs/release-notes-1.2.5.md has the whole list. -->
-		<ApplicationDisplayVersion>1.2.5</ApplicationDisplayVersion>
+		<!-- 1.2.5 -> 1.2.6: the device is asked whether this app can use its biometric before a pairing code
+		     is sent; a failed key act is told by the platform's codes, with the true reason and what to do;
+		     a pairing that stops after its code was spent says a new one is needed.
+		     docs/release-notes-1.2.6.md has the whole list. -->
+		<ApplicationDisplayVersion>1.2.6</ApplicationDisplayVersion>
 		<!-- Build 5 (2026-06-02): explicit Version pin to fix NU1105.
 		     MAUI auto-derives PackageVersion from ApplicationDisplayVersion
 		     on some TFMs but leaves the default 1.0.0 on others, producing:
@@ -389,8 +393,9 @@
 		     19 -> 20 (2026-11-07): Build 20 (1.2.2), the same two rules.
 		     20 -> 21 (2026-11-24): Build 21 (1.2.3), the same two rules.
 		     21 -> 22 (2026-11-25): Build 22 (1.2.4), the same two rules.
-		     22 -> 23: Build 23 (1.2.5), the same two rules. -->
-		<ApplicationVersion>23</ApplicationVersion>
+		     22 -> 23: Build 23 (1.2.5), the same two rules.
+		     23 -> 24: Build 24 (1.2.6), the same two rules. -->
+		<ApplicationVersion>24</ApplicationVersion>
 		<!-- Mirror ApplicationDisplayVersion + ApplicationVersion into the
 		     .NET assembly metadata so System.Reflection at runtime can
 		     read the build number. MAUI's <ApplicationVersion> ONLY

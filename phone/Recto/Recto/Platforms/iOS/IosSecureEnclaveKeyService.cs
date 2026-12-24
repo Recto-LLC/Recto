@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -158,14 +159,8 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
             var privateKey = SecKey.CreateRandomKey(attrs, out var error);
             if (privateKey is null || error is not null)
             {
-                // Surface the raw OSStatus (e.g. -25293 / errSecAuthFailed
-                // when biometric isn't enrolled) verbatim here; the UI layer
-                // runs it through EnclaveErrors.TranslateRectoEnclaveError,
-                // which owns the actionable-copy mapping (single translation
-                // point — do NOT pre-translate here or the helper loses the
-                // "-25293" token it keys on).
                 return Task.FromResult(Result.Failure<EnclavePublicKey>(
-                    Error.Failure($"Secure Enclave keygen failed: {error?.LocalizedDescription ?? "unknown"}")));
+                    KeyFailure(KeyAct.Make, error, biometricGated)));
             }
 
             using (privateKey)
@@ -184,7 +179,7 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
         catch (Exception ex)
         {
             return Task.FromResult(Result.Failure<EnclavePublicKey>(
-                Error.Failure($"iOS enclave keygen exception: {ex.GetType().Name}: {ex.Message}")));
+                KeyFailure(KeyAct.Make, ex, biometricGated)));
         }
     }
 
@@ -192,8 +187,8 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
     {
         try
         {
-            using var key = LoadPrivateKey(keyAlias);
-            return Task.FromResult(Result.Success(key is not null));
+            using var key = LoadPrivateKey(keyAlias, out var status);
+            return Task.FromResult(EnclaveErrors.IosKeyExists(key is not null, (long)status));
         }
         catch (Exception ex)
         {
@@ -206,11 +201,11 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
     {
         try
         {
-            using var privateKey = LoadPrivateKey(keyAlias);
+            using var privateKey = LoadPrivateKey(keyAlias, out var status);
             if (privateKey is null)
             {
                 return Task.FromResult(Result.Failure<EnclavePublicKey>(
-                    Error.NotFound($"No iOS Secure Enclave key found for alias '{keyAlias}'.")));
+                    EnclaveErrors.IosKeyNotLoaded(KeyAct.Sign, (long)status)));
             }
 
             using var publicKey = privateKey.GetPublicKey();
@@ -234,11 +229,11 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
     {
         try
         {
-            using var privateKey = LoadPrivateKey(keyAlias);
+            using var privateKey = LoadPrivateKey(keyAlias, out var status);
             if (privateKey is null)
             {
                 return Task.FromResult(Result.Failure<byte[]>(
-                    Error.NotFound($"No iOS Secure Enclave key found for alias '{keyAlias}'.")));
+                    EnclaveErrors.IosKeyNotLoaded(KeyAct.Sign, (long)status)));
             }
 
             // Triggers the biometric prompt; user approval gates the signature.
@@ -252,8 +247,7 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
 
             if (derSignature is null || error is not null)
             {
-                return Task.FromResult(Result.Failure<byte[]>(
-                    Error.Failure($"Secure Enclave sign failed: {error?.LocalizedDescription ?? "unknown"}")));
+                return Task.FromResult(Result.Failure<byte[]>(KeyFailure(KeyAct.Sign, error, gated: true)));
             }
 
             var rawSignature = EcdsaSignatureFormat.DerToRaw(derSignature.ToArray());
@@ -261,10 +255,32 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
         }
         catch (Exception ex)
         {
-            return Task.FromResult(Result.Failure<byte[]>(
-                Error.Failure($"iOS enclave sign exception: {ex.GetType().Name}: {ex.Message}")));
+            return Task.FromResult(Result.Failure<byte[]>(KeyFailure(KeyAct.Sign, ex, gated: true)));
         }
     }
+
+    /// <summary>
+    /// The true reason a key act failed (<see cref="EnclaveErrors"/>), read from the error's codes and the ones it
+    /// wraps. For a gated key the device is asked, there and then, whether its biometric can be used; a key with no
+    /// biometric is never blamed on one.
+    /// </summary>
+    private static Error KeyFailure(KeyAct act, NSError? error, bool gated)
+    {
+        var faults = new List<PlatformFault>();
+        for (; error is not null && faults.Count < 4; error = error.UserInfo?[NSError.UnderlyingErrorKey] as NSError)
+        {
+            faults.Add(new PlatformFault(error.Domain, (long)error.Code));
+        }
+        return EnclaveErrors.Ios(act, faults, DeviceNow(gated));
+    }
+
+    /// <summary>The same, for a key act that threw: named by the exception's type, never by its text.</summary>
+    private static Error KeyFailure(KeyAct act, Exception ex, bool gated)
+        => EnclaveErrors.Ios(act, new[] { new PlatformFault(ex.GetType().Name, ex.HResult) }, DeviceNow(gated));
+
+    private static BiometricsAnswer DeviceNow(bool gated) => gated
+        ? IosBiometricsAvailability.Read()
+        : new BiometricsAnswer(BiometricsStatus.Unknown, BiometricsKind.IosUnnamed);
 
     /// <summary>
     /// Signs with a device key and never prompts. On iOS the prompt is the
@@ -414,8 +430,8 @@ public sealed class IosSecureEnclaveKeyService : IEnclaveKeyService
 
     // --- internals ---
 
-    private static SecKey? LoadPrivateKey(string keyAlias)
-        => LoadPrivateKey(keyAlias, context: null, out _);
+    private static SecKey? LoadPrivateKey(string keyAlias, out SecStatusCode status)
+        => LoadPrivateKey(keyAlias, context: null, out status);
 
     /// <summary>
     /// Loads the key, under <paramref name="context"/> when one is given:

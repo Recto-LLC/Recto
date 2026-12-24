@@ -381,7 +381,7 @@ public class BootloaderHandlerPinningTests
         var sign = compact.Substring(compact.IndexOf("Sign(stringkeyAlias,byte[]message,boolmayPrompt,CancellationTokenct){", StringComparison.Ordinal));
         sign = sign[..sign.IndexOf("publicTask<Result>DeleteAsync(", StringComparison.Ordinal)];
         Assert.DoesNotContain("usingvar", sign);
-        Assert.EndsWith("{ex.Message}\")));}finally{Release(entry);Release(keyStore);}}", sign);
+        Assert.EndsWith("gated:mayPrompt)));}finally{Release(entry);Release(keyStore);}}", sign);
         // The key's authentication requirement: the answer is returned from the try, the releases follow.
         Assert.Contains(
             "if(specisnotKeyInfoinfo){returnKeyGate.Unreadable;}"
@@ -392,7 +392,7 @@ public class BootloaderHandlerPinningTests
         // Signature and the objects made for the prompt - the prompt, its crypto object, its info and the builder.
         Assert.Contains(
             "catch(Exceptionex){if(callbackisnull){Release(signer);Release(flight);}else{callback.ReleaseAll();}"
-            + "returnResult.Failure<byte[]>(Error.Failure($\"Androidsignexception:{ex.GetType().Name}:{ex.Message}\"));}",
+            + "returnResult.Failure<byte[]>(KeyFailure(KeyAct.Sign,ex,gated:true));}",
             compact);
         Assert.Contains("newBiometricAuthCallback(tcs,message,signer)", compact);
         // ONE outcome: every ending claims it first, and exactly one wins. The claim moves Live -> Ending, or
@@ -640,7 +640,7 @@ public class BootloaderHandlerPinningTests
         // The entry that may prompt is unchanged: it loads the key under no context.
         var prompting = compact.Substring(compact.IndexOf("publicTask<Result<byte[]>>SignAsync(", StringComparison.Ordinal));
         prompting = prompting[..prompting.IndexOf("publicTask<Result<byte[]>>SignWithDeviceKeyAsync(", StringComparison.Ordinal)];
-        Assert.Contains("usingvarprivateKey=LoadPrivateKey(keyAlias);", prompting);
+        Assert.Contains("usingvarprivateKey=LoadPrivateKey(keyAlias,outvarstatus);", prompting);
         Assert.DoesNotContain("LAContext", prompting);
     }
 
