@@ -65,6 +65,11 @@ new key still needs `Unpair all bootloaders`, and the app says what that erases.
 **A refusal from the bootloader is told as one.** The pairing screen wrapped
 every error in `Authentication failed. ... Try again, or restart the app.`
 
+**The iPhone app starts the way iOS 27 asks.** An app built with Apple's current
+tools must use window scenes or iOS stops it at launch. A link from a scanned code
+now comes by the scene, both when the app was closed and when it was running. The
+app framework moves to 10.0.130 with it.
+
 **The recovery choice is folded away.** "Pair as the recovery device" is under
 "Recovery device", beside "Test device" and "Owner reset", and says it is for the
 bootloader's owner. It does what it did. A member's code has always ignored it.

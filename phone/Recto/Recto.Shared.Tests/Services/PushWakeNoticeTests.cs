@@ -90,6 +90,21 @@ public class PushWakeNoticeTests
         Assert.False(File.Exists(Path.Combine(PhoneRoot(), "Recto", "Platforms", "Android", "google-services.json")));
     }
 
+    /// <summary>Built with the iOS 27 SDK, an app that names no scene delegate is stopped at launch, and with scenes a link
+    /// comes only by the scene's events.</summary>
+    [Fact]
+    public void Ios_StartsInAScene_AndHearsALinkThere()
+    {
+        var ios = Path.Combine(PhoneRoot(), "Recto", "Platforms", "iOS");
+        var plist = File.ReadAllText(Path.Combine(ios, "Info.plist"));
+        Assert.Matches(@"<key>UIApplicationSceneManifest</key>[\s\S]*<key>UISceneDelegateClassName</key>\s*<string>SceneDelegate</string>", plist);
+        Assert.Contains("[Register(\"SceneDelegate\")]", File.ReadAllText(Path.Combine(ios, "SceneDelegate.cs")));
+        Assert.DoesNotContain("override bool OpenUrl", File.ReadAllText(Path.Combine(ios, "AppDelegate.cs")));
+        var program = File.ReadAllText(Path.Combine(PhoneRoot(), "Recto", "MauiProgram.cs"));
+        Assert.Contains("SceneWillConnect(", program);
+        Assert.Contains("SceneOpenUrl(", program);
+    }
+
     [Fact]
     public void Ios_KeepsItsEntitlementsAndBackgroundMode()
     {

@@ -61,6 +61,28 @@
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <!--
+      The window scene. Built with the iOS 27 SDK an app without this stops at
+      launch. One window; SceneDelegate is Platforms/iOS/SceneDelegate.cs, and
+      the configuration's name is MAUI's own.
+    -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key>
+                    <string>__MAUI_DEFAULT_SCENE_CONFIGURATION__</string>
+                    <key>UISceneDelegateClassName</key>
+                    <string>SceneDelegate</string>
+                </dict>
+            </array>
+        </dict>
+    </dict>
     <key>XSAppIconAssets</key>
     <string>Assets.xcassets/appicon.appiconset</string>
     <!--
@@ -76,7 +98,7 @@
       URL-scheme intent registration (Task #22 Phase 1, banked 2026-05-31).
       Registers recto:// as a custom URL scheme so other apps + the OS
       can deep-link into Recto Phone at recto://pair?code=X&bootloader=Y.
-      AppDelegate.OpenUrl: receives the URL and routes to
+      SceneDelegate.Opened receives the URL and routes to
       PairDeepLinkParser + InMemoryPairDeepLinkState.SetGlobal,
       Home.razor consumes on next render.
 

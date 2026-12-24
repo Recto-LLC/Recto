@@ -4,6 +4,7 @@ using Recto.Shared.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Devices;
+using Microsoft.Maui.LifecycleEvents;
 // Build 5 (2026-06-02): retired Recto.Services + ZXing.Net.Maui imports.
 // MauiQrScannerService deleted; replaced by per-platform native services
 // (IosQrScannerService / AndroidQrScannerService / NullQrScannerService).
@@ -55,6 +56,15 @@ public static class MauiProgram
         // pairing-state persistence. The IEnclaveKeyService impl is platform-
         // specific so the right hardware-backed path runs on each target.
 #if IOS
+        // A recto:// link opens the app: closed (it comes with the scene) or running.
+        builder.ConfigureLifecycleEvents(events => events.AddiOS(ios =>
+        {
+            ios.SceneWillConnect((_, _, options) =>
+            {
+                foreach (var link in options.UrlContexts.ToArray()) SceneDelegate.Opened(link.Url);
+            });
+            ios.SceneOpenUrl((_, links) => links.ToArray().Any(link => SceneDelegate.Opened(link.Url)));
+        }));
         // Secure Enclave ONLY (P-256 + biometric ACL). The former
         // iOS-Simulator branch (DeviceType.Virtual ->
         // SoftwareEnclaveKeyService) was REMOVED 2026-08-05: software key

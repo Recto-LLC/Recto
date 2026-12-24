@@ -1,5 +1,4 @@
 using Foundation;
-using ObjCRuntime;
 using Recto.Platforms.iOSImpl;
 using Recto.Shared.Services;
 using UIKit;
@@ -24,49 +23,6 @@ public class AppDelegate : MauiUIApplicationDelegate
         var launched = base.FinishedLaunching(application, launchOptions!);
         IosApnsPushTokenService.RegisterAtLaunch();
         return launched;
-    }
-
-    /// <summary>
-    /// Called by iOS when another app (Mail, Messages, Safari, etc.) or
-    /// the OS itself opens a recto://... URL while Recto Phone is
-    /// foreground OR cold-launched the app for it. We parse the URL via
-    /// the shared <see cref="PairDeepLinkParser"/> and stash the
-    /// validated payload in <see cref="InMemoryPairDeepLinkState"/>'s
-    /// static state holder so <c>Home.razor.OnInitializedAsync</c> can
-    /// consume it on first render.
-    /// <para>
-    /// An <c>override</c>: <see cref="MauiUIApplicationDelegate"/> exports
-    /// <c>application:openURL:options:</c> as a virtual method, so a second
-    /// <c>[Export]</c> of the same selector here only hid it (CS0114) and
-    /// left which method the runtime dispatched to undefined. The base still
-    /// runs after the parse, for MAUI's own lifecycle handlers.
-    /// </para>
-    /// <para>
-    /// Return TRUE so iOS knows we handled the URL. Returning FALSE
-    /// would cause iOS to fall through to other registered handlers
-    /// (which is fine for malformed URLs but defeats the
-    /// PairDeepLinkParser-rejected-silently posture banked in
-    /// IPairDeepLinkState.cs's design rationale).
-    /// </para>
-    /// </summary>
-    public override bool OpenUrl(UIApplication app, NSUrl url, NSDictionary options)
-    {
-        // NSUrl.AbsoluteString is the canonical string form including
-        // scheme + host + query. Pass through the shared parser; null
-        // return collapses to a no-op which is the right behavior for
-        // malformed URLs.
-        var raw = url?.AbsoluteString;
-        var payload = PairDeepLinkParser.TryParse(raw);
-        if (payload is not null)
-        {
-            InMemoryPairDeepLinkState.SetGlobal(payload);
-        }
-        if (url is not null) base.OpenUrl(app, url, options);
-        // Return true regardless of whether the URL parsed cleanly —
-        // we DID receive and process it (even if processing was "drop
-        // it silently"). False would surface a "could not open" error
-        // to the user from whatever app sent us the URL.
-        return true;
     }
 
     /// <summary>
