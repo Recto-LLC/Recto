@@ -697,6 +697,40 @@ class TestPushDisabled:
         warned = capsys.readouterr().err
         assert "APNs wake disabled" in warned and "FCM wake disabled" in warned
 
+    def test_a_key_file_that_is_not_utf8_warns_and_never_stops_the_start(self, monkeypatch, capsys, tmp_path: Path):
+        import importlib.util
+
+        for name in list(__import__("os").environ):
+            if name.startswith("RECTO_PUSH_"):
+                monkeypatch.delenv(name)
+        key = tmp_path / "key"
+        key.write_bytes("a key saved as UTF-16".encode("utf-16"))
+        monkeypatch.setenv("RECTO_PUSH_APNS_TEAM_ID", "TEAM123456")
+        monkeypatch.setenv("RECTO_PUSH_APNS_KEY_ID", "KEY1234567")
+        monkeypatch.setenv("RECTO_PUSH_APNS_BUNDLE_ID", "app.recto.phone")
+        monkeypatch.setenv("RECTO_PUSH_APNS_P8_FILE", str(key))
+        monkeypatch.setenv("RECTO_PUSH_FCM_PROJECT_ID", "example-project")
+        monkeypatch.setenv("RECTO_PUSH_FCM_SA_FILE", str(key))
+        path = Path(__file__).resolve().parent.parent / "examples" / "run_bootloader_consumer.py"
+        spec = importlib.util.spec_from_file_location("run_bootloader_consumer_push_utf16", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert module._build_push_dispatcher(None) is None
+        warned = capsys.readouterr().err
+        assert warned.count("not UTF-8 text") == 2
+        assert "0xff" not in warned
+
+    @pytest.mark.parametrize("name", ["httpx", "httpcore.http2", "h2.connection", "hpack.hpack"])
+    def test_the_http_client_never_logs_an_address_or_a_header(self, caplog, name):
+        """An APNs address holds the phone's token, and httpx logs each address at INFO."""
+        import logging
+
+        caplog.set_level(logging.DEBUG)
+        log = logging.getLogger(name)
+        log.info("HTTP Request: POST https://api.push.apple.com/3/device/%s", "FAKETOKEN")
+        log.debug("header %s", "FAKETOKEN")
+        assert "FAKETOKEN" not in caplog.text
+
     def test_a_server_started_without_push_has_no_dispatcher(self, tmp_path: Path):
         state = StateStore(state_dir=tmp_path)
         server = create_server(bind_host="127.0.0.1", bind_port=0, state=state, bootloader_id="push-off-test",

@@ -65,6 +65,13 @@ from typing import Any
 
 logger = logging.getLogger("recto.bootloader.push")
 
+#: The HTTP client's own loggers. At INFO httpx writes each request's address, and an APNs address holds the
+#: phone's push token; at DEBUG the layers below it write the headers. They speak from WARNING up, whatever
+#: RECTO_LOG_LEVEL asks (hard rule 2, and property 3 above).
+TRANSPORT_LOGGERS = ("httpx", "httpcore", "h2", "hpack")
+for _name in TRANSPORT_LOGGERS:
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
 #: One wake per phone per this many seconds. A wake says only "check your
 #: queue", so the cards queued meanwhile need one more, not one each.
 WAKE_MIN_INTERVAL_SECONDS = 3.0

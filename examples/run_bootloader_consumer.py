@@ -855,12 +855,16 @@ def _build_state_store(state_dir, secret_source):
 
 
 def _read_text_file(path: str) -> str | None:
-    """Read a small credential file; WARN + None on any OS error."""
+    """Read a small credential file; WARN + None when it cannot be read or is not UTF-8 text."""
     try:
         with open(path, encoding="utf-8") as f:
             return f.read().strip() or None
     except OSError as ex:
         print(f"WARN: could not read {path!r}: {ex}", file=sys.stderr)
+        return None
+    except UnicodeDecodeError:
+        # Never the exception's own text: it quotes a byte of the file.
+        print(f"WARN: could not read {path!r}: not UTF-8 text", file=sys.stderr)
         return None
 
 
