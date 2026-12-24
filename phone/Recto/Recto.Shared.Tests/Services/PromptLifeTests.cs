@@ -77,7 +77,7 @@ public class PromptLifeTests
     }
 
     [Fact]
-    public void APromptWhoseEndingNeverComes_FreesTheFlight_AndAnswersTheCaller()
+    public async Task APromptWhoseEndingNeverComes_FreesTheFlight_AndAnswersTheCaller()
     {
         // The rebuilt screen reads alive, the prompt's ending was lost with its fragment: nothing but the
         // life ends it. Wired as the key service wires it: the lapse answers the caller and releases the
@@ -104,7 +104,7 @@ public class PromptLifeTests
         // The lapse runs: it answers in its own words and releases.
         answer.TrySetResult(PromptLife.LapsedMessage);
         pass.Dispose();
-        Assert.Equal(PromptLife.LapsedMessage, answer.Task.Result);
+        Assert.Equal(PromptLife.LapsedMessage, await answer.Task);
         Assert.NotNull(flight.TryEnter());
     }
 

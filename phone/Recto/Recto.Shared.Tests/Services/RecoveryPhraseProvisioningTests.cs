@@ -64,6 +64,6 @@ public class RecoveryPhraseProvisioningTests
     public void PairingAService_IsTheOnePagePathThatCreatesAPhrase()
     {
         var page = ProfileSigningInputTests.HomePage();
-        Assert.Equal(1, Regex.Matches(page, @"\.EnsureMnemonicAsync\(").Count);
+        Assert.Single(Regex.Matches(page, @"\.EnsureMnemonicAsync\("));
     }
 }

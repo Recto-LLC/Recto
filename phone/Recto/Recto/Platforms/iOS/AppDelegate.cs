@@ -61,7 +61,7 @@ public class AppDelegate : MauiUIApplicationDelegate
         {
             InMemoryPairDeepLinkState.SetGlobal(payload);
         }
-        base.OpenUrl(app, url, options);
+        if (url is not null) base.OpenUrl(app, url, options);
         // Return true regardless of whether the URL parsed cleanly —
         // we DID receive and process it (even if processing was "drop
         // it silently"). False would surface a "could not open" error
