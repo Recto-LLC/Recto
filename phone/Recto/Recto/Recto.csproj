@@ -394,8 +394,9 @@
 		     20 -> 21 (2026-11-24): Build 21 (1.2.3), the same two rules.
 		     21 -> 22 (2026-11-25): Build 22 (1.2.4), the same two rules.
 		     22 -> 23: Build 23 (1.2.5), the same two rules.
-		     23 -> 24: Build 24 (1.2.6), the same two rules. -->
-		<ApplicationVersion>24</ApplicationVersion>
+		     23 -> 24: Build 24 (1.2.6), the same two rules.
+		     24 -> 25: Build 25 (1.2.6): 24 stopped at launch on an iPhone and went no further than its first test. -->
+		<ApplicationVersion>25</ApplicationVersion>
 		<!-- Mirror ApplicationDisplayVersion + ApplicationVersion into the
 		     .NET assembly metadata so System.Reflection at runtime can
 		     read the build number. MAUI's <ApplicationVersion> ONLY

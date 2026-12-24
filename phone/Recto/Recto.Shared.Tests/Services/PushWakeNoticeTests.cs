@@ -103,7 +103,9 @@ public class PushWakeNoticeTests
         Assert.Contains("[Register(\"SceneDelegate\")]", File.ReadAllText(Path.Combine(ios, "SceneDelegate.cs")));
         Assert.DoesNotContain("override bool OpenUrl", File.ReadAllText(Path.Combine(ios, "AppDelegate.cs")));
         var program = File.ReadAllText(Path.Combine(PhoneRoot(), "Recto", "MauiProgram.cs"));
-        Assert.Contains("SceneWillConnect(", program);
+        // read at every launch, where the list of links is null unless a link opened the app
+        Assert.Contains("SceneWillConnect((_, _, options) => SceneDelegate.OpenedWith(options))", program);
+        Assert.Contains("options?.UrlContexts is { } set", File.ReadAllText(Path.Combine(ios, "SceneDelegate.cs")));
         Assert.Contains("SceneOpenUrl(", program);
     }
 

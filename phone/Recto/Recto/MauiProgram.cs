@@ -59,10 +59,7 @@ public static class MauiProgram
         // A recto:// link opens the app: closed (it comes with the scene) or running.
         builder.ConfigureLifecycleEvents(events => events.AddiOS(ios =>
         {
-            ios.SceneWillConnect((_, _, options) =>
-            {
-                foreach (var link in options.UrlContexts.ToArray()) SceneDelegate.Opened(link.Url);
-            });
+            ios.SceneWillConnect((_, _, options) => SceneDelegate.OpenedWith(options));
             ios.SceneOpenUrl((_, links) => links.ToArray().Any(link => SceneDelegate.Opened(link.Url)));
         }));
         // Secure Enclave ONLY (P-256 + biometric ACL). The former

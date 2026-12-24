@@ -1,4 +1,4 @@
-# Recto Agentic 1.2.6 (build 24)
+# Recto Agentic 1.2.6 (build 25)
 
 The phone app only. It follows 1.2.5 (build 23). A phone keeps its pairing with
 the bootloader, its keys and its recovery phrase. A service it uses is paired
