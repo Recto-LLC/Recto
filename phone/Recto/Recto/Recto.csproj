@@ -668,9 +668,20 @@
 		<GoogleServicesJson Include="Platforms\Android\google-services.json"
 		                    Condition="Exists('Platforms\Android\google-services.json')" />
 	</ItemGroup>
+	<!-- On every platform, so outside the Android group above: the SDK takes each .json as the app's content, which put
+	     Android's notification settings in the iPhone build's output. Android's own step still reads the file. -->
+	<ItemGroup>
+		<Content Remove="Platforms\Android\google-services.json" />
+	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Recto.Shared\Recto.Shared.csproj" />
 	</ItemGroup>
+	<!-- Each Android build leaves a library's module-info.class beside its output, and the next build's Java compiler
+	     then warns that its folder is "within an exploded module". The leftover goes first; the build writes its own. -->
+	<Target Name="RectoClearLeftModuleInfo" BeforeTargets="_CompileJava"
+	        Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<Delete Files="$(IntermediateOutputPath)android\bin\module-info.class" />
+	</Target>
 	<!-- THE PLAY GATES. What Google Play checks on an upload is checked here, on the package this build just
 	     signed, so a miss fails the build and not the upload:
 	       - the DEX sum (every .dex in the package, uncompressed) is under RectoPlayDexByteLimit;

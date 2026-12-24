@@ -88,6 +88,8 @@ public class PushWakeNoticeTests
         var project = File.ReadAllText(Path.Combine(PhoneRoot(), "Recto", "Recto.csproj"));
         Assert.Contains("Condition=\"Exists('Platforms\\Android\\google-services.json')\"", project);
         Assert.False(File.Exists(Path.Combine(PhoneRoot(), "Recto", "Platforms", "Android", "google-services.json")));
+        // Never another platform's content: the removal stands in a group with no condition.
+        Assert.Matches(@"<ItemGroup>\s*<Content Remove=""Platforms\\Android\\google-services\.json"" />", project);
     }
 
     /// <summary>Built with the iOS 27 SDK, an app that names no scene delegate is stopped at launch, and with scenes a link

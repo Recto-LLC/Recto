@@ -2,9 +2,10 @@
 	<PropertyGroup>
 		<NoWarn>$(NoWarn);NETSDK1082</NoWarn>
 	</PropertyGroup>
-  <!-- A warning stops the build, an advisory on a package included. -->
+  <!-- A warning stops the build: the compiler's, a package advisory, and (the second line) one a build step gives. -->
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
   </PropertyGroup>
 
 </Project>
