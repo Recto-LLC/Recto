@@ -138,7 +138,51 @@ hr {
 .text-danger  { color: var(--rec-danger) !important; }
 .text-info    { color: var(--rec-info) !important; }
 
-.btn { font-family: var(--rec-font-sans); }
+/* An address is read to its end: a long one wraps inside its card and never runs off the screen. */
+.text-break { overflow-wrap: anywhere; }
+
+/* The page's own button shape. The app ships no style library, so without this a .btn was the browser's bare little
+   button, and the main action of a page the smallest thing on it. 48px is over both platforms' least touch size; the
+   main action (.btn-lg) is taller, and .w-100 spans its card. */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3rem;
+    padding: 0.65rem 1.25rem;
+    font-family: var(--rec-font-sans);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    color: var(--rec-text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    box-sizing: border-box;
+    cursor: pointer;
+}
+.btn-lg { min-height: 3.75rem; padding: 0.9rem 1.5rem; font-size: 1.25rem; border-radius: 0.75rem; }
+.btn-sm { min-height: 2.75rem; padding: 0.4rem 0.9rem; font-size: 0.9rem; }
+.btn.w-100 { display: flex; width: 100%; margin-top: 0.75rem; }
+.btn-link { color: var(--rec-accent); min-height: 2.75rem; font-weight: 400; text-decoration: underline; }
+.btn:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* The same for what stands around it: room inside a card and a notice, and a field as wide as its card. 16px in a field
+   keeps an iPhone from zooming the page when it is tapped. */
+.card-body { padding: 1rem; }
+.alert { padding: 0.75rem 1rem; margin: 0.75rem 0; border-radius: 0.5rem; }
+.form-control {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    margin: 0.35rem 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 1rem;
+    border-radius: 0.5rem;
+    box-sizing: border-box;
+}
 
 .btn-primary {
     color: var(--rec-bg-deep);
@@ -151,6 +195,12 @@ hr {
     border-color: var(--rec-accent-hi);
 }
 .btn-primary:disabled { background: var(--rec-accent); border-color: var(--rec-accent); opacity: 0.5; }
+
+.btn-secondary { color: var(--rec-text); background: var(--rec-surface-hi); border-color: var(--rec-border-hi); }
+.btn-danger { color: #ffffff; background: var(--rec-danger); border-color: var(--rec-danger); }
+.btn-warning { color: #0a1410; background: var(--rec-warning); border-color: var(--rec-warning); }
+.btn-outline-danger { color: var(--rec-danger); border-color: var(--rec-danger); }
+.btn-outline-warning { color: var(--rec-warning); border-color: var(--rec-warning); }
 
 .btn-success { background: var(--rec-success); border-color: var(--rec-success); color: #0a1410; }
 .btn-success:hover, .btn-success:focus { background: #4cc961; border-color: #4cc961; color: #0a1410; }
@@ -183,8 +233,16 @@ hr {
 }
 
 .btn-close {
-    filter: invert(1) grayscale(100%) brightness(1.5);
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    font-size: 1.5rem;
+    line-height: 1;
+    color: var(--rec-text-muted);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
 }
+.btn-close::before { content: "\00d7"; }
 
 .alert {
     background: var(--rec-surface);
