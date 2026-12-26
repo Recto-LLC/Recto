@@ -102,7 +102,9 @@
 		     is sent; a failed key act is told by the platform's codes, with the true reason and what to do;
 		     a pairing that stops after its code was spent says a new one is needed.
 		     docs/release-notes-1.2.6.md has the whole list. -->
-		<ApplicationDisplayVersion>1.2.6</ApplicationDisplayVersion>
+		<!-- 1.2.6 -> 1.2.7: three looks, picked in Settings; what waits for the person comes first on the home page.
+		     docs/release-notes-1.2.7.md has the whole list. -->
+		<ApplicationDisplayVersion>1.2.7</ApplicationDisplayVersion>
 		<!-- Build 5 (2026-06-02): explicit Version pin to fix NU1105.
 		     MAUI auto-derives PackageVersion from ApplicationDisplayVersion
 		     on some TFMs but leaves the default 1.0.0 on others, producing:
@@ -395,8 +397,9 @@
 		     21 -> 22 (2026-11-25): Build 22 (1.2.4), the same two rules.
 		     22 -> 23: Build 23 (1.2.5), the same two rules.
 		     23 -> 24: Build 24 (1.2.6), the same two rules.
-		     24 -> 25: Build 25 (1.2.6): 24 stopped at launch on an iPhone and went no further than its first test. -->
-		<ApplicationVersion>25</ApplicationVersion>
+		     24 -> 25: Build 25 (1.2.6): 24 stopped at launch on an iPhone and went no further than its first test.
+		     25 -> 28: Build 28 (1.2.7), the same two rules; 26 and 27 were trials on one phone. -->
+		<ApplicationVersion>28</ApplicationVersion>
 		<!-- Mirror ApplicationDisplayVersion + ApplicationVersion into the
 		     .NET assembly metadata so System.Reflection at runtime can
 		     read the build number. MAUI's <ApplicationVersion> ONLY

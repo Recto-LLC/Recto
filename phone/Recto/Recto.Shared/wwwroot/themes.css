@@ -1,0 +1,75 @@
+/*
+   The three looks. Slate is app.css's own values; the other two are here.
+
+   This file gives values to the names app.css declares, and does nothing else: no rule for any element, no other
+   property. A look can therefore not hide, reorder, shorten or shrink anything on a card (hard rule 15.ac). The test
+   LooksTests reads this file and refuses anything more, and reads each look's colours for contrast.
+*/
+
+[data-look="night"] {
+    --rec-bg: #090b0f;
+    --rec-bg-deep: #07090d;
+    --rec-surface: #14171c;
+    --rec-surface-hi: #22252b;
+    --rec-surface-lo: #0d0f13;
+    --rec-statusbar: #090b0f;
+    --rec-topbar: #090b0f;
+    --rec-topbar-line: #090b0f;
+    --rec-border: #2b3038;
+    --rec-border-hi: #4a515c;
+    --rec-text: #f1efe9;
+    --rec-text-muted: #a5a49d;
+    --rec-text-dim: #96958f;
+    --rec-accent: #e0b060;
+    --rec-accent-hi: #eec27c;
+    --rec-card: #0f1216;
+    --rec-card-line: #3a414b;
+    --rec-ask-size: 1.7rem;
+    --rec-radius: 1.1rem;
+    --rec-radius-btn: 1.75rem;
+    --rec-btn-height: 3.4rem;
+    --rec-row-line: #14171c;
+    --rec-font-title: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+[data-look="paper"] {
+    color-scheme: light;
+    --rec-bg: #f3f4f1;
+    --rec-bg-deep: #ffffff;
+    --rec-surface: #ffffff;
+    --rec-surface-hi: #e4e8e4;
+    --rec-surface-lo: #eef0ec;
+    --rec-statusbar: #17201d;
+    --rec-topbar: #f3f4f1;
+    --rec-topbar-line: #17201d;
+    --rec-border: #cfd6d1;
+    --rec-border-hi: #7f8a85;
+    --rec-text: #17201d;
+    --rec-text-muted: #525d59;
+    --rec-text-dim: #59645f;
+    --rec-accent: #7d5109;
+    --rec-accent-hi: #674206;
+    --rec-accent-bg: #f6ecd9;
+    --rec-success: #1d6b3a;
+    --rec-success-bg: #e4f1e7;
+    --rec-on-success: #ffffff;
+    --rec-warning: #7a4b00;
+    --rec-warning-bg: #fbf0d8;
+    --rec-on-warning: #ffffff;
+    --rec-danger: #b3271e;
+    --rec-danger-bg: #fbe7e4;
+    --rec-danger-fill: #b3271e;
+    --rec-info: #1f5a99;
+    --rec-info-bg: #e6eff9;
+    --rec-cat-tokens: #9a5200;
+    --rec-cat-tokens-bg: #fbefdf;
+    --rec-cat-identity: #5a6560;
+    --rec-cat-identity-bg: #eef0ec;
+    --rec-card: #ffffff;
+    --rec-card-line: #cfd6d1;
+    --rec-ask-size: 1.5rem;
+    --rec-radius: 0.3rem;
+    --rec-radius-btn: 0.25rem;
+    --rec-row-line: #cfd6d1;
+    --rec-font-title: ui-serif, "Noto Serif", serif;
+}

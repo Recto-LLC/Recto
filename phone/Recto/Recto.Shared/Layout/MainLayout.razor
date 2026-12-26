@@ -1,5 +1,8 @@
+@using Recto.Shared.Services
 @inherits LayoutComponentBase
 @inject NavigationManager Nav
+@inject Appearance Appearance
+@implements IDisposable
 
 @*
   Recto vault shell. Single-column phone layout — no sidebar (the
@@ -16,7 +19,7 @@
   var(--rec-*) consistently.
 *@
 
-<div class="rec-shell">
+<div class="rec-shell" data-look="@Appearance.Name">
     <header class="rec-topbar">
         <a class="rec-brand" href="/" title="Recto home">
             <span class="rec-brand-mark">▣</span>
@@ -52,3 +55,11 @@
     <a href="." class="reload">Reload</a>
     <span class="dismiss">&#128473;</span>
 </div>
+
+@code {
+    protected override void OnInitialized() => Appearance.Changed += Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Appearance.Changed -= Redraw;
+}

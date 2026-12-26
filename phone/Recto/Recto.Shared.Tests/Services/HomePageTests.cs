@@ -205,6 +205,47 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
         Assert.DoesNotContain("master pubkey", page);
     }
 
+    [Fact]
+    public async Task AddAService_StandsAboveWhatWaits_UntilItIsPutBack_AndNeverMovesWhileAPairingRuns()
+    {
+        if (!KnownConsumer.IsConfigured) return;
+        Paired(Demo() with { BootloaderUrl = "https://b.example" });
+        await OpenAsync();
+        Assert.False(await AboveAsync());
+        Scan("https://b.example/");
+        await UntilAsync(p => p.Contains("Tap Connect."));
+        Assert.True(await AboveAsync());
+
+        await SetAsync("_pairServiceBusy", true);
+        await DoAsync("PutAddServiceBack");
+        Assert.True(await AboveAsync());
+
+        await SetAsync("_pairServiceBusy", false);
+        await SetAsync("_pairServiceSuccessMessage", "It is connected.");
+        var page = await TextAsync();
+        Assert.Contains("It is connected.", page);
+        Assert.Contains("Done", page);
+        Assert.True(await AboveAsync());
+
+        await DoAsync("DismissPairServiceSuccess");
+        await DoAsync("PutAddServiceBack");
+        Assert.False(await AboveAsync());
+        Assert.DoesNotContain("It is connected.", await TextAsync());
+        Assert.Contains("Add a service", await TextAsync());
+    }
+
+    private async Task<bool> AboveAsync()
+    {
+        var page = await TextAsync();
+        return page.IndexOf("Add a service", StringComparison.Ordinal) < page.IndexOf("Waiting for you", StringComparison.Ordinal);
+    }
+
+    private Task DoAsync(string method) => _renderer.Dispatcher.InvokeAsync(() =>
+    {
+        typeof(Home).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(_home, null);
+        Render();
+    });
+
     // --- the page ---
 
     private static PairingState Demo() => new("p", "b", "demo://recto-app-review", [], DateTimeOffset.UtcNow);

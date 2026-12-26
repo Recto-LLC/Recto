@@ -181,3 +181,6 @@ pinned by a test; a finding that names one is answered by its letter.
   revokes), never a service's. The connections key gate's audit mode follows
   the same rule: it logs counts only, so the keys a service reads are known
   from the platform's records, never Recto's.
+- **ac.** A look changes values, never a card. The phone's looks set only the
+  named colours, type and spacing; the same page draws every card in each, and
+  no server, request or link picks one.

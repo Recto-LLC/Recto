@@ -209,6 +209,10 @@ public static class MauiProgram
         builder.Services.AddSingleton<INotificationSettings, NullNotificationSettings>();
 #endif
 
+        // The look the person picked in Settings, kept on this phone.
+        builder.Services.AddSingleton<ILookStore, MauiLookStore>();
+        builder.Services.AddSingleton<Appearance>();
+
         // Recto.Shared scaffold: validators, handler scan, IBootloaderClient typed HttpClient.
         builder.Services.AddSharedServices(builder.Configuration, isClient: true);
 

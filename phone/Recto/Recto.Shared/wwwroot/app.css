@@ -17,8 +17,23 @@
    the design system having to enumerate them in one global place.
 */
 
-:root {
+/* These are also the first look, Slate; themes.css gives the other two their values for the same names. */
+:root, [data-look="slate"] {
     color-scheme: dark;
+
+    /* ---- What a look sets besides colours ---- */
+    --rec-statusbar:    #161b22;  /* under the phone's own white clock and icons: dark in every look */
+    --rec-topbar:       #161b22;
+    --rec-topbar-line:  #30363d;
+    --rec-card:         #161b22;
+    --rec-card-line:    #30363d;
+    --rec-card-pad:     1rem;
+    --rec-row-line:     #30363d;
+    --rec-ask-size:     1.2rem;
+    --rec-radius:       0.75rem;
+    --rec-radius-btn:   0.55rem;
+    --rec-btn-height:   3.1rem;
+    --rec-font-title:   -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
     /* ---- Surfaces ---- */
     --rec-bg:           #0d1117;
@@ -32,7 +47,7 @@
     /* ---- Text ---- */
     --rec-text:         #e6edf3;
     --rec-text-muted:   #8b949e;
-    --rec-text-dim:     #6e7681;
+    --rec-text-dim:     #8b949e;
 
     /* ---- Brand + status ---- */
     --rec-accent:       #d4a554;  /* vault gold */
@@ -40,10 +55,13 @@
     --rec-accent-bg:    #2a2218;
     --rec-success:      #3fb950;
     --rec-success-bg:   #142d1c;
+    --rec-on-success:   #0a1410;
     --rec-warning:      #d29922;
     --rec-warning-bg:   #2a230f;
+    --rec-on-warning:   #0a1410;
     --rec-danger:       #f85149;
     --rec-danger-bg:    #2d1416;
+    --rec-danger-fill:  #cf3a33;  /* under white words */
     --rec-info:         #58a6ff;
     --rec-info-bg:      #0e1f3a;
 
@@ -83,6 +101,7 @@
 }
 
 html, body {
+    margin: 0;
     background: var(--rec-bg);
     color: var(--rec-text);
     font-family: var(--rec-font-sans);
@@ -122,11 +141,53 @@ hr {
     margin: 1rem 0;
 }
 
+/* ---- The small names the pages use for room and rows. The app ships no style library, so without these a row of
+   buttons touched and a list kept the browser's own indent. ---- */
+p { margin: 0 0 0.75rem; }
+h1, h2 { font-family: var(--rec-font-title); margin: 0 0 0.75rem; }
+.small { font-size: 0.875rem; }
+.h4 { font-size: 1.6rem; font-weight: 600; }
+.h5 { font-size: 1.3rem; font-weight: 600; }
+.display-6 { font-size: 2.2rem; }
+.fw-normal { font-weight: 400; }
+.fw-semibold { font-weight: 600; }
+.fw-bold { font-weight: 700; }
+.text-start { text-align: left; }
+.text-center { text-align: center; }
+.text-uppercase { text-transform: uppercase; }
+.list-unstyled { list-style: none; margin: 0; padding: 0; }
+.d-flex { display: flex; }
+.flex-wrap, .alert.d-flex { flex-wrap: wrap; }
+.flex-fill { flex: 1 1 auto; }
+.flex-grow-1 { flex: 1 1 12rem; }
+.align-items-center { align-items: center; }
+.align-items-start { align-items: flex-start; }
+.justify-content-center { justify-content: center; }
+.justify-content-between { justify-content: space-between; }
+.justify-content-end { justify-content: flex-end; }
+.gap-2 { gap: 0.6rem; }
+.p-0 { padding: 0; }
+.p-3 { padding: 1rem; }
+.mt-1 { margin-top: 0.25rem; }
+.mt-2 { margin-top: 0.5rem; }
+.mt-3 { margin-top: 1rem; }
+.mt-4 { margin-top: 1.5rem; }
+.mb-0 { margin-bottom: 0; }
+.mb-1 { margin-bottom: 0.3rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-3 { margin-bottom: 1rem; }
+.my-3 { margin-top: 1rem; margin-bottom: 1rem; }
+.ms-1 { margin-left: 0.25rem; }
+.ms-2 { margin-left: 0.5rem; }
+.me-1 { margin-right: 0.25rem; }
+.me-2 { margin-right: 0.5rem; }
+
 /* ---- Bootstrap overrides — keep existing markup compatible ---- */
 
 .card {
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
+    border-radius: var(--rec-radius);
     color: var(--rec-text);
 }
 
@@ -159,14 +220,15 @@ hr {
     color: var(--rec-text);
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 0.5rem;
+    border-radius: var(--rec-radius-btn);
     box-sizing: border-box;
     cursor: pointer;
 }
-.btn-lg { min-height: 3.75rem; padding: 0.9rem 1.5rem; font-size: 1.25rem; border-radius: 0.75rem; }
+.btn-lg { min-height: 3.75rem; padding: 0.9rem 1.5rem; font-size: 1.25rem; }
 .btn-sm { min-height: 2.75rem; padding: 0.4rem 0.9rem; font-size: 0.9rem; }
 .btn.w-100 { display: flex; width: 100%; margin-top: 0.75rem; }
 .btn-link { color: var(--rec-accent); min-height: 2.75rem; font-weight: 400; text-decoration: underline; }
+.btn.p-0 { padding: 0; }
 .btn:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* The same for what stands around it: room inside a card and a notice, and a field as wide as its card. 16px in a field
@@ -197,13 +259,12 @@ hr {
 .btn-primary:disabled { background: var(--rec-accent); border-color: var(--rec-accent); opacity: 0.5; }
 
 .btn-secondary { color: var(--rec-text); background: var(--rec-surface-hi); border-color: var(--rec-border-hi); }
-.btn-danger { color: #ffffff; background: var(--rec-danger); border-color: var(--rec-danger); }
-.btn-warning { color: #0a1410; background: var(--rec-warning); border-color: var(--rec-warning); }
+.btn-danger { color: #ffffff; background: var(--rec-danger-fill); border-color: var(--rec-danger-fill); }
+.btn-warning { color: var(--rec-on-warning); background: var(--rec-warning); border-color: var(--rec-warning); }
 .btn-outline-danger { color: var(--rec-danger); border-color: var(--rec-danger); }
 .btn-outline-warning { color: var(--rec-warning); border-color: var(--rec-warning); }
 
-.btn-success { background: var(--rec-success); border-color: var(--rec-success); color: #0a1410; }
-.btn-success:hover, .btn-success:focus { background: #4cc961; border-color: #4cc961; color: #0a1410; }
+.btn-success { background: var(--rec-success); border-color: var(--rec-success); color: var(--rec-on-success); }
 
 .btn-outline-secondary {
     color: var(--rec-text-muted);
@@ -265,7 +326,7 @@ hr {
    text-dark explicitly. The compound selectors `.badge.bg-X.text-dark`
    below ratchet specificity to (0,3,0) so they beat .text-dark's
    (0,1,0) +!important, matching our (0,3,0) +!important. */
-.badge { font-family: var(--rec-font-mono); font-weight: 600; letter-spacing: 0.04em; }
+.badge { display: inline-block; min-width: 1.4rem; padding: 0.1rem 0.45rem; box-sizing: border-box; border-radius: 0.8rem; font-family: var(--rec-font-mono); font-size: 0.8rem; font-weight: 600; text-align: center; }
 .badge.bg-secondary,
 .badge.bg-secondary.text-dark,
 .badge.bg-secondary.text-light { background: var(--rec-surface-hi) !important; color: var(--rec-text) !important; border: 1px solid var(--rec-border); }
@@ -362,14 +423,14 @@ h1:focus { outline: none; }
     align-items: center;
     justify-content: center;
     min-width: 7.5rem;
-    min-height: 2.875rem;       /* 46px @ 16px base — clears Apple's 44pt min */
+    min-height: var(--rec-btn-height);  /* one height for Approve and Deny in every look, over Apple's 44pt */
     padding: 0.65rem 1.25rem;
     font-family: var(--rec-font-sans);
     font-size: 1rem;
     font-weight: 600;
     line-height: 1.2;
     border: 1px solid transparent;
-    border-radius: 0.5rem;
+    border-radius: var(--rec-radius-btn);
     cursor: pointer;
     transition: filter 0.12s ease, transform 0.06s ease;
     user-select: none;
@@ -380,15 +441,15 @@ h1:focus { outline: none; }
 
 .rec-btn-approve {
     background: var(--rec-success);
-    color: #0a1410;
+    color: var(--rec-on-success);
     border-color: var(--rec-success);
 }
 .rec-btn-approve:hover:not(:disabled) { filter: brightness(1.08); }
 
 .rec-btn-deny {
-    background: var(--rec-danger);
+    background: var(--rec-danger-fill);
     color: #ffffff;
-    border-color: var(--rec-danger);
+    border-color: var(--rec-danger-fill);
 }
 .rec-btn-deny:hover:not(:disabled) { filter: brightness(1.08); }
 
@@ -435,7 +496,7 @@ h1:focus { outline: none; }
 .rec-card {
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     padding: 1rem;
     margin-bottom: 0.75rem;
     color: var(--rec-text);
@@ -655,32 +716,16 @@ h1:focus { outline: none; }
    service the phone has been authorized to receive requests from.
    Tap a row → opens per-service info panel (v1 scope decision b). */
 .rec-vault-header {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 1rem 1rem 0.85rem 1rem;
-    margin-bottom: 0.75rem;
-    background: var(--rec-surface);
-    border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
-}
-.rec-vault-header-title {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--rec-text-muted);
+    padding: 0 0.1rem;
+    margin-bottom: 1rem;
 }
 .rec-vault-header-status {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.3rem;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--rec-success);
+    gap: 0.4rem;
+    font-size: 0.9rem;
+    color: var(--rec-text-muted);
 }
 .rec-vault-header-status::before {
     content: "●";
@@ -695,15 +740,14 @@ h1:focus { outline: none; }
     align-items: baseline;
     justify-content: space-between;
     gap: 0.5rem;
-    margin: 1.25rem 0 0.5rem 0;
+    margin: 1.75rem 0 0.6rem 0;
     padding: 0 0.1rem;
 }
 .rec-section-header-title {
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--rec-text-muted);
+    font-family: var(--rec-font-title);
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--rec-text);
 }
 .rec-section-header-count {
     display: inline-flex;
@@ -729,7 +773,7 @@ h1:focus { outline: none; }
     padding: 0.85rem 1rem;
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     margin-bottom: 0.5rem;
     cursor: pointer;
     color: var(--rec-text);
@@ -781,17 +825,13 @@ h1:focus { outline: none; }
     font-size: 0.95rem;
     font-weight: 600;
     color: var(--rec-text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 .rec-service-row-description {
     font-size: 0.8rem;
     color: var(--rec-text-muted);
     margin-top: 0.1rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 .rec-service-row-activity {
     flex: 0 0 auto;
@@ -843,7 +883,7 @@ h1:focus { outline: none; }
     text-align: center;
     background: var(--rec-surface-lo);
     border: 1px dashed var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     color: var(--rec-text-muted);
 }
 .rec-vault-empty-title {
@@ -866,7 +906,7 @@ h1:focus { outline: none; }
 .rec-service-panel {
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     padding: 1.25rem;
     margin: 0.5rem 0;
 }
@@ -882,7 +922,7 @@ h1:focus { outline: none; }
     flex: 0 0 auto;
     width: 3.5rem;
     height: 3.5rem;
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     background: var(--rec-surface-lo);
     overflow: hidden;
     display: flex;
@@ -978,7 +1018,9 @@ h1:focus { outline: none; }
    one tap away. Registered Phones + Unpair MOVE to Settings.razor
    per the v1 polish brief (they're operator-info, not user-info). */
 .rec-pairing-details {
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.6rem;
+    text-align: left;
+    scroll-margin-top: 7rem;
 }
 .rec-pairing-summary {
     display: flex;
@@ -988,18 +1030,16 @@ h1:focus { outline: none; }
     padding: 0.75rem 1rem;
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
     cursor: pointer;
     color: var(--rec-text);
     list-style: none;
 }
 .rec-pairing-summary::-webkit-details-marker { display: none; }
 .rec-pairing-summary-label {
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--rec-text-muted);
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--rec-text);
 }
 .rec-pairing-summary-hint {
     display: flex;
@@ -1022,7 +1062,7 @@ h1:focus { outline: none; }
     padding: 1rem;
     background: var(--rec-surface);
     border: 1px solid var(--rec-border);
-    border-radius: 0.6rem;
+    border-radius: var(--rec-radius);
 }
 
 /* Long-string trust artifacts inside Pairing details (TLS pin, Phone id,
@@ -1204,3 +1244,87 @@ h1:focus { outline: none; }
     letter-spacing: 0.02em;
     user-select: all;
 }
+
+/* ---- SETTINGS ---- */
+.rec-set { margin-bottom: 1.4rem; }
+.rec-set-title { font-size: 1.1rem; font-weight: 600; margin: 0 0.1rem 0.5rem; }
+.rec-set-body {
+    padding: 1rem;
+    background: var(--rec-surface);
+    border: 1px solid var(--rec-row-line);
+    border-radius: var(--rec-radius);
+}
+.rec-set-body > :last-child { margin-bottom: 0; }
+.rec-set-note { color: var(--rec-text-muted); font-size: 0.92rem; }
+.rec-set-danger { border-color: var(--rec-danger); }
+.rec-set-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.rec-set-actions > .btn { flex: 1 1 8rem; }
+
+.rec-looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
+.rec-look {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.6rem 0.4rem;
+    border: 2px solid var(--rec-border);
+    border-radius: var(--rec-radius);
+    cursor: pointer;
+}
+.rec-look-on { border-color: var(--rec-accent); }
+.rec-look input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--rec-accent); }
+/* Each picture is drawn in its own look's values. */
+.rec-look-picture {
+    display: grid;
+    gap: 0.3rem;
+    align-content: center;
+    width: 100%;
+    height: 4.2rem;
+    padding: 0 0.5rem;
+    box-sizing: border-box;
+    background: var(--rec-bg);
+    border: 1px solid var(--rec-border-hi);
+    border-radius: 0.35rem;
+    color: var(--rec-text);
+    font-family: var(--rec-font-title);
+    font-size: 1rem;
+    text-align: center;
+}
+.rec-look-picture i { display: block; height: 0.55rem; background: var(--rec-accent); border-radius: var(--rec-radius-btn); }
+
+/* ---- A CARD'S SIGNED FIELDS ---- name beside value; a value wraps and is never cut. */
+.rec-kv {
+    display: grid;
+    grid-template-columns: 6.6rem minmax(0, 1fr);
+    gap: 0.6rem;
+    margin: 0 0 0.45rem;
+    font-size: 0.92rem;
+    color: var(--rec-text);
+}
+.rec-k { color: var(--rec-text-muted); }
+.rec-v { min-width: 0; overflow-wrap: anywhere; }
+.rec-v code { background: transparent; padding: 0; font-size: 0.95em; }
+/* A signed value in a list stands in its own box on its own line: two never read as one, nor one as two, and a long one
+   wraps inside its box. */
+.rec-v > div { margin-bottom: 0.3rem; }
+.rec-v > div > code {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.05rem 0.4rem;
+    box-sizing: border-box;
+    border: 1px solid var(--rec-border-hi);
+    border-radius: 0.3rem;
+    white-space: pre-wrap;
+}
+.rec-ask {
+    margin: 0 0 1rem;
+    font-family: var(--rec-font-title);
+    font-size: var(--rec-ask-size);
+    font-weight: 600;
+    line-height: 1.25;
+    font-variant-numeric: lining-nums;
+}
+
+.rec-about { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.45rem 0.6rem; margin: 0; font-size: 0.92rem; }
+.rec-about dt { color: var(--rec-text-muted); }
+.rec-about dd { margin: 0; overflow-wrap: anywhere; }

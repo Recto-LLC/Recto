@@ -10,6 +10,16 @@
     flex-direction: column;
     background: var(--rec-bg);
     color: var(--rec-text);
+    isolation: isolate;
+}
+
+/* The look's ground behind the whole window too, where a page is pulled past its end. */
+.rec-shell::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--rec-bg);
 }
 
 /* Topbar absorbs the system status-bar safe-area inset via padding-top.
@@ -43,9 +53,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--rec-surface);
-    border-bottom: 1px solid var(--rec-border);
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+    /* The strip under the phone's own clock and icons stays dark in every look: the phone draws those in white. */
+    background: linear-gradient(var(--rec-statusbar), var(--rec-statusbar)) top / 100% max(env(safe-area-inset-top), 44px) no-repeat, var(--rec-topbar);
+    border-bottom: 1px solid var(--rec-topbar-line);
 }
 
 .rec-brand {

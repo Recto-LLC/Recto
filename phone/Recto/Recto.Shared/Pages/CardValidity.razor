@@ -2,7 +2,7 @@
 @using Recto.Shared.Capability
 
 @{ var (ago, left) = CapabilityAuditView.ValidityAt(Iat, Exp, DateTimeOffset.UtcNow); }
-Validity: requested @ago &middot; @left
+requested @ago &middot; @left
 
 @code {
     // Drawn again each second, by itself: the card around it is not, so nothing on it moves and no hold starts again.

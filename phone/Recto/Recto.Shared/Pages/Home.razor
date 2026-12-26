@@ -81,6 +81,134 @@
     state + pending-request sections.
 *@
 
+@{
+    // Pairing a service. A scanned code or a pairing under way opens it, and then it stands above the cards, where the person
+    // is looking (PutAddServiceBack returns it); until then it is under the services.
+    RenderFragment addService =
+        @<div>
+                @if (!IsDemoMode && HasKnownConsumer)
+                {
+                <details class="rec-pairing-details" open="@_pairServiceOpen">
+                    <summary class="rec-pairing-summary" @onclick="PutAddServiceBack" @onclick:preventDefault="_pairServiceBusy">
+                        <span class="rec-pairing-summary-label">Add a service</span>
+                        <span class="rec-pairing-summary-hint">Tap to open</span>
+                    </summary>
+                    <div class="rec-pairing-body">
+                        @if (string.IsNullOrEmpty(_pairServiceSuccessMessage))
+                        {
+                            @* The code comes by a scan alone: what the phone signs names more than the code (the pairing
+                               record), so a typed one cannot be paired and no field asks for it. *@
+                            <div id="pair-service-code" tabindex="-1">
+                                @if (_pairServiceCode.Length > 0)
+                                {
+                                    <p class="small text-start mb-3">
+                                        Tap Connect. Your phone will ask for your face or fingerprint. After that,
+                                        @_pairServiceTargetName can ask for your approval here.
+                                    </p>
+                                }
+                                else
+                                {
+                                    <p class="small text-start mb-3">
+                                        To connect, open @_pairServiceTargetName on another screen, start pairing a phone in your
+                                        account settings, and point this phone's camera at the code.
+                                    </p>
+                                }
+                            </div>
+                            <dl class="small text-start text-muted mb-3">
+                                <dt class="fw-normal">Service</dt>
+                                <dd class="fw-semibold">@_pairServiceTargetName</dd>
+                                <dt class="fw-normal">Address</dt>
+                                <dd class="text-break"><code>@DefaultConsumerBaseUrl</code></dd>
+                                @if (_pairServiceCode.Length > 0)
+                                {
+                                    <dt class="fw-normal">Code</dt>
+                                    <dd><code>@_pairServiceCode</code></dd>
+                                }
+                            </dl>
+                            @* Build 6 (2026-06-02): in-app QR scan button retired.
+                               OS Camera + recto://pair URL-scheme deep-link is the
+                               canonical scan path on both iOS and Android. See the
+                               Build 6 banner above for the architectural rationale
+                               (Android 16 ZXing crash, iOS first-permission-grant
+                               trap, OS Camera "scan & tap banner" UX is universal
+                               muscle-memory on modern phones, App Store reviewer
+                               demo QR also routes via recto://). *@
+                            <button type="button"
+                                    class="btn btn-lg btn-primary w-100"
+                                    disabled="@(!CanSubmitPairService)"
+                                    @onclick="HandlePairServiceClick">
+                                @if (_pairServiceBusy)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                                    <span>@_pairServiceBusyText</span>
+                                }
+                                else
+                                {
+                                    <span>Connect</span>
+                                }
+                            </button>
+                            @if (_pairServiceFingerprint is not null)
+                            {
+                                <p class="small text-start mt-3 mb-0">
+                                    This phone's fingerprint: <code>@_pairServiceFingerprint</code><br />
+                                    @_pairServiceTargetName shows a device fingerprint before it approves. Approve
+                                    there only if the two are the same.
+                                </p>
+                            }
+                            @if (!string.IsNullOrEmpty(_pairServiceError))
+                            {
+                                <div class="alert alert-danger small mt-3 mb-0 text-start" role="alert">
+                                    <strong>@(_pairServiceErrorTitle ?? FailureWords.NotPaired)</strong>
+                                    <div>@_pairServiceError</div>
+                                </div>
+                                @if (_pairServicePhraseUnreadable)
+                                {
+                                    <button type="button"
+                                            class="btn btn-primary w-100 mt-3"
+                                            disabled="@_pairServiceBusy"
+                                            @onclick="RestorePhraseInSettings">
+                                        Restore my recovery phrase
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-danger w-100 mt-2"
+                                            disabled="@_pairServiceBusy"
+                                            @onclick="ChooseNewPhraseAndPair">
+                                        Create a new phrase and pair
+                                    </button>
+                                }
+                            }
+                        }
+                        else
+                        {
+                            <div class="alert alert-success small text-start mb-3" role="status">
+                                <strong>@_pairServiceSuccessTitle</strong>
+                                <div class="mt-2">@_pairServiceSuccessMessage</div>
+                                @if (_pairServiceFingerprint is not null)
+                                {
+                                    <div class="mt-2">
+                                        This phone's fingerprint: <code>@_pairServiceFingerprint</code><br />
+                                        If @_pairServiceTargetName asks you to approve this device, approve only if the
+                                        fingerprint it shows is the same.
+                                    </div>
+                                }
+                            </div>
+                            <button type="button"
+                                    class="btn btn-primary w-100"
+                                    @onclick="() => { DismissPairServiceSuccess(); PutAddServiceBack(); }">
+                                Done
+                            </button>
+                            <button type="button"
+                                    class="btn btn-outline-primary w-100"
+                                    @onclick="DismissPairServiceSuccess">
+                                Pair another service
+                            </button>
+                        }
+                    </div>
+                </details>
+                } @* close @if (!IsDemoMode) — Phase H Pair-a-service is hidden in demo mode *@
+        </div>;
+}
+
 <div class="rec-home">
 
     @* v1 vault home (banked 2026-05-18): Connected Services section
@@ -94,362 +222,24 @@
     @if (_paired is not null)
     {
         <div class="rec-vault-header">
-            <div class="rec-vault-header-title">
-                <span>Vault</span>
-            </div>
             <div class="rec-vault-header-status">
                 Paired to <code class="rec-mono">@TruncateUrlForDisplay(_paired.BootloaderUrl)</code>
             </div>
         </div>
-
-        <div class="rec-section-header">
-            <span class="rec-section-header-title">Connected Services</span>
-            @if (_connectedServices.Count > 0)
-            {
-                <span class="rec-section-header-count">@_connectedServices.Count</span>
-            }
-        </div>
-
-        @if (_connectedServices.Count == 0)
-        {
-            <div class="rec-vault-empty">
-                <div class="rec-vault-empty-title">No services connected yet</div>
-                <div class="rec-vault-empty-body">
-                    Open a service that uses Recto on another screen and start
-                    pairing a phone in your account settings there.
-                    Point your camera at the QR code it shows — your phone
-                    will guide you through the rest. Once paired, your
-                    services appear here and signing requests can reach you.
-                </div>
-            </div>
-        }
-        else
-        {
-            @foreach (var service in _connectedServices)
-            {
-                var svc = service;
-                <button type="button"
-                        class="rec-service-row @(_pairServiceHighlightedAppId == svc.AppId ? "rec-service-row-highlighted" : null)"
-                        @onclick="() => OpenServicePanel(svc.AppId)">
-                    <div class="rec-service-row-icon">
-                        @if (!string.IsNullOrEmpty(svc.AppIconUrl))
-                        {
-                            <img src="@svc.AppIconUrl" alt="" />
-                        }
-                        else
-                        {
-                            <span class="rec-service-row-icon-placeholder">@GetServiceInitial(svc.AppName)</span>
-                        }
-                    </div>
-                    <div class="rec-service-row-meta">
-                        <div class="rec-service-row-name">@svc.AppName</div>
-                        @if (!string.IsNullOrEmpty(svc.AppDescription))
-                        {
-                            <div class="rec-service-row-description">@svc.AppDescription</div>
-                        }
-                    </div>
-                    <div class="rec-service-row-activity">@FormatRelativeTime(svc.LastSeenUtc)</div>
-                    <span class="rec-service-row-chevron">›</span>
-                </button>
-
-                @* The bootloader keeps the key a person's approvals are checked against when that person's phone signs
-                   the service's pairing (hard rule 14.12). An app before 1.2.4 did not sign it, and the refusal goes to
-                   the service that asked, so the phone says it here. A service's page may offer a new code only once the
-                   old pairing is taken off there. *@
-                @if (!IsDemoMode && svc.NeedsPairingAgain(DefaultConsumerAppId, _paired.PairedAt))
-                {
-                    <div class="alert alert-warning small text-start mb-2" role="status">
-                        <div>
-                            Pair this service once more so it can ask for your approval. Your pairing and recovery
-                            phrase stay.
-                        </div>
-                        <div class="mt-1">
-                            If its page shows this phone as paired, unpair it there first; the button opens the page.
-                            Then open the page on another screen, start pairing a phone in your account settings, and
-                            point this phone's camera at the new code.
-                        </div>
-                        @* The service this app pairs with, never the name and address a request brought: those are the
-                           bootloader's word, and this sends the person somewhere to scan a code. *@
-                        <a class="btn btn-lg btn-outline-secondary w-100 mt-2" href="@DefaultConsumerBaseUrl"
-                           target="_blank" rel="noopener noreferrer">Open @DefaultConsumerAppName</a>
-                    </div>
-                }
-
-                @* Per-service info panel (v1 scope decision b — full
-                   AppContext + paired-since + total requests). Opens
-                   inline when this service's row is tapped. Close
-                   button or another row's tap collapses it. *@
-                @if (_openServicePanelId == svc.AppId)
-                {
-                    <div class="rec-service-panel">
-                        <div class="rec-service-panel-header">
-                            <div class="rec-service-panel-icon">
-                                @if (!string.IsNullOrEmpty(svc.AppIconUrl))
-                                {
-                                    <img src="@svc.AppIconUrl" alt="" />
-                                }
-                                else
-                                {
-                                    <span class="rec-service-row-icon-placeholder">@GetServiceInitial(svc.AppName)</span>
-                                }
-                            </div>
-                            <div class="rec-service-panel-meta">
-                                <div class="rec-service-panel-name">@svc.AppName</div>
-                                @if (!string.IsNullOrEmpty(svc.AppDescription))
-                                {
-                                    <div class="rec-service-panel-description">@svc.AppDescription</div>
-                                }
-                                @if (!string.IsNullOrEmpty(svc.AppUrl))
-                                {
-                                    <code class="rec-card-app-context-url">@svc.AppUrl</code>
-                                }
-                            </div>
-                        </div>
-                        <div class="rec-service-panel-stats">
-                            <div>
-                                <div class="rec-service-panel-stat-label">First connected</div>
-                                <div class="rec-service-panel-stat-value">@svc.FirstSeenUtc.ToLocalTime().ToString("MMM d, yyyy")</div>
-                            </div>
-                            <div>
-                                <div class="rec-service-panel-stat-label">Last activity</div>
-                                <div class="rec-service-panel-stat-value">@FormatRelativeTime(svc.LastSeenUtc)</div>
-                            </div>
-                            <div>
-                                <div class="rec-service-panel-stat-label">Total requests</div>
-                                <div class="rec-service-panel-stat-value">@svc.RequestCount</div>
-                            </div>
-                            <div>
-                                <div class="rec-service-panel-stat-label">Service ID</div>
-                                <div class="rec-service-panel-stat-value"><code class="rec-mono">@svc.AppId</code></div>
-                            </div>
-                        </div>
-
-                        @* Build 6 (2026-06-02): per-service unpair affordance.
-                           Two-step inline confirm so an accidental tap on the
-                           top-level "Unpair" button doesn't yank the row out
-                           from under the operator. Demo-service path
-                           (AppId == "demo") delegates to HandleStartFreshClick
-                           so the full demo-mode exit ceremony runs (clears
-                           biometric + pairing-state + bootloader) — sister of
-                           commitment that one tap in the canonical Unpair
-                           surface fully exits demo mode, no separate "Start
-                           fresh" rabbit hole required. *@
-                        @if (!string.IsNullOrEmpty(_unpairServiceError) && _openServicePanelId == svc.AppId)
-                        {
-                            <div class="alert alert-warning small mb-2" role="alert">
-                                @_unpairServiceError
-                            </div>
-                        }
-                        @if (_pendingUnpairAppId == svc.AppId)
-                        {
-                            <div class="rec-service-panel-unpair-confirm">
-                                <div class="rec-service-panel-unpair-confirm-text">
-                                    @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
-                                    {
-                                        @:Exit demo mode? This clears the demo pairing on this device.
-                                    }
-                                    else
-                                    {
-                                        @:Remove <strong>@svc.AppName</strong> from this device?
-                                    }
-                                </div>
-                                <div class="rec-service-panel-unpair-confirm-actions">
-                                    <button type="button"
-                                            class="btn btn-outline-secondary btn-sm"
-                                            disabled="@_unpairServiceBusy"
-                                            @onclick="HandleCancelUnpairServiceClick">
-                                        Cancel
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-danger btn-sm"
-                                            disabled="@_unpairServiceBusy"
-                                            @onclick="() => HandleConfirmUnpairServiceAsync(svc.AppId)">
-                                        @if (_unpairServiceBusy)
-                                        {
-                                            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                                        }
-                                        @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
-                                        {
-                                            @:Exit demo mode
-                                        }
-                                        else
-                                        {
-                                            @:Confirm unpair
-                                        }
-                                    </button>
-                                </div>
-                            </div>
-                        }
-                        else
-                        {
-                            <button type="button"
-                                    class="btn btn-outline-danger btn-sm w-100 mb-2"
-                                    @onclick="() => HandleUnpairServiceClick(svc.AppId)">
-                                @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
-                                {
-                                    <span>Exit demo mode</span>
-                                }
-                                else
-                                {
-                                    <span>Unpair this service</span>
-                                }
-                            </button>
-                        }
-                        <button type="button" class="rec-service-panel-close" @onclick="CloseServicePanel">
-                            ← Close details
-                        </button>
-                    </div>
-                }
-            }
-        }
-
-        @* Phase H (2026-05-19 night) — "Pair a service" surface.
-           End-user binds the phone's master secp256k1 pubkey to a
-           downstream consumer's user-account via the 8-char code the
-           consumer minted server-side. Sister of the operator-pairing
-           card below (which binds the PHONE to a bootloader); this
-           binds the already-paired phone's MASTER PUBKEY to a
-           consumer's user-account. Self-attested model: the consumer
-           recovers the signature against the caller-supplied master
-           pubkey rather than a pre-banked operator pubkey.
-
-           v1 offers a single known consumer - the one the BUILD carries
-           (Services/KnownConsumer, an embedded manifest the build machine
-           holds; the tree names none - 2026-09-21). A build with no
-           manifest hides this surface, like demo mode does. v1.1 polish
-           item: fetch the known-consumers list from the bootloader and
-           render a picker.
-
-           Demo-mode (App Review, banked 2026-05-22): hidden when
-           IsDemoMode is true. The Phase H pair-a-service flow needs
-           a real bootloader to relay the JWS to a downstream consumer,
-           and there is none in demo mode. Hiding the surface entirely
-           prevents the reviewer from tapping it and hitting another
-           network error.
-        *@
-        @if (!IsDemoMode && HasKnownConsumer)
-        {
-        <details class="rec-pairing-details" open="@_pairServiceOpen">
-            <summary class="rec-pairing-summary">
-                <span class="rec-pairing-summary-label">Add a service</span>
-                <span class="rec-pairing-summary-hint">Tap to open</span>
-            </summary>
-            <div class="rec-pairing-body">
-                @if (string.IsNullOrEmpty(_pairServiceSuccessMessage))
-                {
-                    @* The code comes by a scan alone: what the phone signs names more than the code (the pairing
-                       record), so a typed one cannot be paired and no field asks for it. *@
-                    <div id="pair-service-code" tabindex="-1">
-                        @if (_pairServiceCode.Length > 0)
-                        {
-                            <p class="small text-start mb-3">
-                                Tap Connect. Your phone will ask for your face or fingerprint. After that,
-                                @_pairServiceTargetName can ask for your approval here.
-                            </p>
-                        }
-                        else
-                        {
-                            <p class="small text-start mb-3">
-                                To connect, open @_pairServiceTargetName on another screen, start pairing a phone in your
-                                account settings, and point this phone's camera at the code.
-                            </p>
-                        }
-                    </div>
-                    <dl class="small text-start text-muted mb-3">
-                        <dt class="fw-normal">Service</dt>
-                        <dd class="fw-semibold">@_pairServiceTargetName</dd>
-                        <dt class="fw-normal">Address</dt>
-                        <dd class="text-break"><code>@DefaultConsumerBaseUrl</code></dd>
-                        @if (_pairServiceCode.Length > 0)
-                        {
-                            <dt class="fw-normal">Code</dt>
-                            <dd><code>@_pairServiceCode</code></dd>
-                        }
-                    </dl>
-                    @* Build 6 (2026-06-02): in-app QR scan button retired.
-                       OS Camera + recto://pair URL-scheme deep-link is the
-                       canonical scan path on both iOS and Android. See the
-                       Build 6 banner above for the architectural rationale
-                       (Android 16 ZXing crash, iOS first-permission-grant
-                       trap, OS Camera "scan & tap banner" UX is universal
-                       muscle-memory on modern phones, App Store reviewer
-                       demo QR also routes via recto://). *@
-                    <button type="button"
-                            class="btn btn-lg btn-primary w-100"
-                            disabled="@(!CanSubmitPairService)"
-                            @onclick="HandlePairServiceClick">
-                        @if (_pairServiceBusy)
-                        {
-                            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                            <span>@_pairServiceBusyText</span>
-                        }
-                        else
-                        {
-                            <span>Connect</span>
-                        }
-                    </button>
-                    @if (_pairServiceFingerprint is not null)
-                    {
-                        <p class="small text-start mt-3 mb-0">
-                            This phone's fingerprint: <code>@_pairServiceFingerprint</code><br />
-                            @_pairServiceTargetName shows a device fingerprint before it approves. Approve
-                            there only if the two are the same.
-                        </p>
-                    }
-                    @if (!string.IsNullOrEmpty(_pairServiceError))
-                    {
-                        <div class="alert alert-danger small mt-3 mb-0 text-start" role="alert">
-                            <strong>@(_pairServiceErrorTitle ?? FailureWords.NotPaired)</strong>
-                            <div>@_pairServiceError</div>
-                        </div>
-                        @if (_pairServicePhraseUnreadable)
-                        {
-                            <button type="button"
-                                    class="btn btn-primary w-100 mt-3"
-                                    disabled="@_pairServiceBusy"
-                                    @onclick="RestorePhraseInSettings">
-                                Restore my recovery phrase
-                            </button>
-                            <button type="button"
-                                    class="btn btn-outline-danger w-100 mt-2"
-                                    disabled="@_pairServiceBusy"
-                                    @onclick="ChooseNewPhraseAndPair">
-                                Create a new phrase and pair
-                            </button>
-                        }
-                    }
-                }
-                else
-                {
-                    <div class="alert alert-success small text-start mb-3" role="status">
-                        <strong>@_pairServiceSuccessTitle</strong>
-                        <div class="mt-2">@_pairServiceSuccessMessage</div>
-                        @if (_pairServiceFingerprint is not null)
-                        {
-                            <div class="mt-2">
-                                This phone's fingerprint: <code>@_pairServiceFingerprint</code><br />
-                                If @_pairServiceTargetName asks you to approve this device, approve only if the
-                                fingerprint it shows is the same.
-                            </div>
-                        }
-                    </div>
-                    <button type="button"
-                            class="btn btn-outline-primary w-100"
-                            @onclick="DismissPairServiceSuccess">
-                        Pair another service
-                    </button>
-                }
-            </div>
-        </details>
-        } @* close @if (!IsDemoMode) — Phase H Pair-a-service is hidden in demo mode *@
     }
-
-    <p class="rec-tagline">Approve what your services ask, from your phone.</p>
+    else
+    {
+        <p class="rec-tagline">Approve what your services ask, from your phone.</p>
+    }
 
     @if (_paired is not null)
     {
-        <div class="card shadow-sm" style="max-width: 32rem; width: 100%;">
-            <div class="card-body p-4">
+        @if (_pairServiceOpen)
+        {
+            @addService
+        }
+        <div class="rec-paired">
+            <div>
                 @if (IsDemoMode)
                 {
                     @* Build 5 (2026-06-02): demo-mode banner reworded +
@@ -487,163 +277,6 @@
                         }
                     </div>
                 }
-                <h2 class="h5 mb-3 text-success">Paired</h2>
-
-                @* Phase 2 disclosure pattern — collapse the bootloader detail
-                   surface by default so the operator's pending-requests view
-                   is the load-bearing surface on the main screen. The trust
-                   indicator ("Paired") stays visible; the diagnostic-detail
-                   lookup (bootloader id, phone id, algorithm, TLS pin, paired
-                   at, managed secrets list) hides behind a tap on the summary
-                   row. The owner's 2026-05-18 ask: "I dislike having the Unpair
-                   button on the main screen" — the full Unpair + Registered
-                   Phones migration to Settings.razor is queued separately;
-                   collapsing the diagnostic detail is the part that drops in
-                   without touching the wider routing surface. Native HTML
-                   <details>/<summary> works identically on iOS WebKit +
-                   Android WebView so the cross-platform style-parity rule
-                   from earlier in the sprint is preserved automatically. *@
-                @* ontoggle re-renders on open, so "Last heard" is current when read. *@
-                <details class="rec-pairing-details" @ontoggle="@(() => { })">
-                    <summary class="rec-pairing-summary">
-                        <span class="rec-pairing-summary-label">Pairing details</span>
-                        <span class="rec-pairing-summary-hint">Tap to view</span>
-                    </summary>
-                    <div class="rec-pairing-body">
-                        <p class="text-muted small mb-3">
-                            This phone is paired with the bootloader at
-                            <code>@_paired.BootloaderUrl</code>.
-                        </p>
-                        @*
-                            Long-string trust artifacts (TLS pin, Phone id, Bootloader id) render
-                            in FULL inline with a Copy button below — no ellipsis truncation.
-                            "we don't hide anything from you" is the trust signal App Review tends
-                            to reward, and operators NEED to be able to cross-reference these values
-                            across devices (TLS pin in particular when the bootloader's cert
-                            rotates). The QR-code button is a v1.2 follow-up that depends on the
-                            `recto/qr/` substrate primitive (Phase 1 of the new 5-phase queue).
-                            Until that ships, Copy alone covers the "move this value to another
-                            device" use case via the standard mobile-OS clipboard channel.
-                        *@
-                        <dl class="small text-start text-muted mb-3">
-                            <dt class="fw-normal">Bootloader id</dt>
-                            <dd class="text-break">
-                                <code>@_paired.BootloaderId</code>
-                                <div class="rec-artifact-actions">
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary rec-artifact-copy"
-                                            @onclick="@(async () => await CopyArtifactAsync("bootloaderId", _paired!.BootloaderId))">
-                                        @(_pairingCopiedKey == "bootloaderId" ? "Copied" : "Copy")
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary rec-artifact-qr"
-                                            @onclick="@(() => ShowQrModal("bootloaderId", "Bootloader id", _paired!.BootloaderId))">
-                                        QR
-                                    </button>
-                                </div>
-                            </dd>
-                            <dt class="fw-normal">Phone id</dt>
-                            <dd class="text-break">
-                                <code>@_paired.PhoneId</code>
-                                <div class="rec-artifact-actions">
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary rec-artifact-copy"
-                                            @onclick="@(async () => await CopyArtifactAsync("phoneId", _paired!.PhoneId))">
-                                        @(_pairingCopiedKey == "phoneId" ? "Copied" : "Copy")
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary rec-artifact-qr"
-                                            @onclick="@(() => ShowQrModal("phoneId", "Phone id", _paired!.PhoneId))">
-                                        QR
-                                    </button>
-                                </div>
-                            </dd>
-                            <dt class="fw-normal">Algorithm</dt>
-                            <dd><code>@EnclaveKeys.Algorithm</code></dd>
-                            <dt class="fw-normal">Server key</dt>
-                            <dd class="text-break">
-                                @* 2026-09-16: the identity the phone trusts above TLS. A
-                                   certificate change is answered by /v0.4/attest, signed
-                                   by this key. Absent = a pairing from before this build
-                                   or an unsigned bootloader -- a certificate change then
-                                   needs one re-pair. *@
-                                @if (string.IsNullOrEmpty(_paired.BootloaderPairPubkeyHex))
-                                {
-                                    <span class="text-warning">none (re-pair to capture)</span>
-                                }
-                                else
-                                {
-                                    <code>@(_paired.BootloaderPairPubkeyHex.Length > 16
-                                        ? _paired.BootloaderPairPubkeyHex[..8] + "…" + _paired.BootloaderPairPubkeyHex[^8..]
-                                        : _paired.BootloaderPairPubkeyHex)</code>
-                                }
-                            </dd>
-                            <dt class="fw-normal">TLS pin</dt>
-                            <dd class="text-break">
-                                @if (string.IsNullOrEmpty(_paired.BootloaderSpkiPin))
-                                {
-                                    @* Real bootloader paired without a pinned cert — amber
-                                       warning is canonically correct: operators SHOULD see this
-                                       when their bootloader doesn't have cert pinning configured.
-                                       Demo mode never reaches this branch because
-                                       RunDemoPairFlowAsync populates BootloaderSpkiPin with
-                                       a synthetic SHA-256 base64url value (see
-                                       DemoBootloaderSpkiPin constant block above). *@
-                                    <span class="text-warning">none (system trust only)</span>
-                                }
-                                else
-                                {
-                                    <code>@_paired.BootloaderSpkiPin</code>
-                                    @if (IsDemoMode)
-                                    {
-                                        @* Demo-mode honesty marker: the pin above is a
-                                           deterministic SHA-256 of a known demo string, not
-                                           a real bootloader's SPKI hash. Shows reviewers
-                                           what the TLS pin FEATURE looks like (and lets
-                                           them exercise Copy / QR on a load-bearing trust
-                                           artifact, demonstrating the v1.1 substrate
-                                           primitive) without faking real cryptographic
-                                           pinning. Banked 2026-05-22 evening per option B
-                                           of the honest-trade-off matrix. *@
-                                        <div class="text-muted small mt-1">
-                                            demo placeholder — real pairing pins the bootloader's SPKI hash
-                                        </div>
-                                    }
-                                    <div class="rec-artifact-actions">
-                                        <button type="button"
-                                                class="btn btn-sm btn-outline-secondary rec-artifact-copy"
-                                                @onclick="@(async () => await CopyArtifactAsync("tlsPin", _paired!.BootloaderSpkiPin!))">
-                                            @(_pairingCopiedKey == "tlsPin" ? "Copied" : "Copy")
-                                        </button>
-                                        <button type="button"
-                                                class="btn btn-sm btn-outline-secondary rec-artifact-qr"
-                                                @onclick="@(() => ShowQrModal("tlsPin", "TLS pin", _paired!.BootloaderSpkiPin!))">
-                                            QR
-                                        </button>
-                                    </div>
-                                }
-                            </dd>
-                            <dt class="fw-normal">Paired at</dt>
-                            <dd>@_paired.PairedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd>
-                            @* Set by each verified poll; in memory, so a fresh launch reads "not yet". *@
-                            <dt class="fw-normal">Last heard from the bootloader</dt>
-                            <dd>@LastHeard.Describe(_lastHeardAt, DateTimeOffset.UtcNow)</dd>
-                        </dl>
-                        @if (_paired.ManagedSecrets.Count > 0)
-                        {
-                            <div class="text-start small mb-0">
-                                <p class="mb-1 fw-semibold">Managed secrets (@_paired.ManagedSecrets.Count)</p>
-                                <ul class="list-unstyled mb-0">
-                                    @foreach (var secret in _paired.ManagedSecrets)
-                                    {
-                                        <li class="text-muted"><code>@secret.Service</code>/<code>@secret.SecretName</code> &mdash; @secret.Algorithm</li>
-                                    }
-                                </ul>
-                            </div>
-                        }
-                    </div>
-                </details>
-
                 @{
                     var totpFresh = TotpFresh;
                     HoldAsPanelsMove(totpFresh);
@@ -671,8 +304,6 @@
                         </div>
                     </div>
                 }
-
-                <hr class="my-3" />
 
                 @if (!string.IsNullOrEmpty(_identityError))
                 {
@@ -734,16 +365,9 @@
                     </div>
                 }
 
-                @* Build 5 hardening (banked 2026-06-02): inset the Pending
-                   Requests header label so it doesn't sit flush against the
-                   screen edge on iPhone. Sister of the inline-style pattern
-                   used throughout this file — the .rec-pending-header /
-                   .rec-pending-title CSS classes are referenced in markup
-                   but never defined in app.css, so we override via inline
-                   style here. *@
-                <div class="rec-pending text-start small">
-                    <div class="rec-pending-header" style="padding-left: 8px;">
-                        <span class="rec-pending-title">Pending requests</span>
+                <div class="rec-pending text-start">
+                    <div class="rec-pending-header">
+                        <span class="rec-pending-title">Waiting for you</span>
                         @if (_pending.Count > 0)
                         {
                             <span class="badge bg-primary">@_pending.Count</span>
@@ -1275,7 +899,7 @@
                                                    labeled unsigned. Cross-check warnings render with
                                                    inline styling + role="alert" so no theme or CSS
                                                    override can suppress them. *@
-                                                <p class="mb-1 fw-semibold" style="word-break: break-word;">
+                                                <p class="rec-ask" style="word-break: break-word;">
                                                     <span class="rec-coin-badge rec-coin-badge-cap">CAP</span><bdi dir="auto">@(Cards.PurposeShown(req.RequestId))</bdi>
                                                 </p>
                                                 @foreach (var warning in capDecoded.Warnings)
@@ -1327,13 +951,13 @@
                                                         </div>
                                                     </div>
                                                 }
-                                                <p class="mb-1 text-muted small" style="word-break: break-all;">
-                                                    Acting agent: <code dir="auto">@capDecoded.ActingAgent</code>
+                                                <p class="rec-kv">
+                                                    <span class="rec-k">Acting agent:</span> <span class="rec-v"><code dir="auto">@capDecoded.ActingAgent</code></span>
                                                 </p>
                                                 @if (capDecoded.OnBehalfOfUser is not null)
                                                 {
-                                                    <p class="mb-1 text-muted small" style="word-break: break-all;">
-                                                        On behalf of user: <code dir="auto">@capDecoded.OnBehalfOfUser</code>
+                                                    <p class="rec-kv">
+                                                        <span class="rec-k">On behalf of user:</span> <span class="rec-v"><code dir="auto">@capDecoded.OnBehalfOfUser</code></span>
                                                     </p>
                                                 }
                                                 @* AUDIENCE + PIN (2026-10-04): both are signed, and both were signed
@@ -1342,26 +966,29 @@
                                                    exact payload it is bound to. Rendered from the signed bytes only. *@
                                                 @* One <code> per audience, never a joined string: an audience is opaque text, so a
                                                    single value that itself contains ", " must not read like two, nor two like one. *@
-                                                <p class="mb-1 text-muted small" style="word-break: break-all;">
-                                                    Audience@(capDecoded.Audience.Count > 1 ? $" ({capDecoded.Audience.Count})" : ""):
+                                                <div class="rec-kv">
+                                                    <div class="rec-k">Audience@(capDecoded.Audience.Count > 1 ? $" ({capDecoded.Audience.Count})" : ""):</div>
+                                                    <div class="rec-v">
                                                     @if (capDecoded.Audience.Count > 0)
                                                     {
                                                         foreach (var audItem in capDecoded.Audience)
                                                         {
-                                                            <code class="me-1" dir="auto">@audItem</code>
+                                                            <div style="overflow-wrap: anywhere;"><code dir="auto">@audItem</code></div>
                                                         }
                                                     }
                                                     else
                                                     {
                                                         <span>none named</span>
                                                     }
-                                                </p>
+                                                    </div>
+                                                </div>
                                                 @* What the grant lets the agent do, at a glance: up to three actions, each on its own
                                                    line, a long word broken rather than cut off. The rest are under Actions. *@
                                                 @if (capDecoded.GlanceActions.Count > 0)
                                                 {
-                                                    <div class="mb-1 text-muted small" style="overflow-wrap: anywhere;">
-                                                        @(capDecoded.AllowedCount == 1 ? "Action:" : "Actions:")
+                                                    <div class="rec-kv">
+                                                        <div class="rec-k">@(capDecoded.AllowedCount == 1 ? "Action:" : "Actions:")</div>
+                                                        <div class="rec-v">
                                                         @foreach (var glance in capDecoded.GlanceActions)
                                                         {
                                                             <div style="overflow-wrap: anywhere;"><code dir="auto">@glance</code></div>
@@ -1370,13 +997,15 @@
                                                         {
                                                             <div>and @(capDecoded.AllowedCount - capDecoded.GlanceActions.Count) more, listed under Actions</div>
                                                         }
+                                                        </div>
                                                     </div>
                                                 }
                                                 @* One <code> per scope value, never a joined string; a list that limits nothing says so. *@
                                                 @foreach (var scopeRow in capDecoded.ScopeRows)
                                                 {
-                                                    <p class="mb-1 text-muted small" style="overflow-wrap: anywhere;">
-                                                        @scopeRow.Label:
+                                                    <div class="rec-kv">
+                                                        <div class="rec-k">@scopeRow.Label@(scopeRow.Values.Count > 1 ? $" ({scopeRow.Values.Count})" : ""):</div>
+                                                        <div class="rec-v">
                                                         @if (scopeRow.Values.Count == 0)
                                                         {
                                                             <span>any</span>
@@ -1385,10 +1014,11 @@
                                                         {
                                                             foreach (var scopeValue in scopeRow.Values)
                                                             {
-                                                                <code class="me-1" dir="auto">@scopeValue</code>
+                                                                <div style="overflow-wrap: anywhere;"><code dir="auto">@scopeValue</code></div>
                                                             }
                                                         }
-                                                    </p>
+                                                        </div>
+                                                    </div>
                                                 }
                                                 @* The signed terms most grants do not carry (hard rule 15.x); nothing is drawn when there are none. *@
                                                 @foreach (var term in capDecoded.Terms)
@@ -1399,16 +1029,17 @@
                                                 }
                                                 @if (capDecoded.PayloadPinShort is not null)
                                                 {
-                                                    <p class="mb-1 text-muted small" style="word-break: break-all;">
-                                                        Pinned to payload: <code dir="auto">@capDecoded.PayloadPinShort</code>
+                                                    <p class="rec-kv">
+                                                        <span class="rec-k">Pinned to payload:</span> <span class="rec-v"><code dir="auto">@capDecoded.PayloadPinShort</code></span>
                                                     </p>
                                                 }
-                                                <p class="mb-1 text-muted small">
-                                                    Tier: <strong>@capDecoded.Tier</strong>@if (capDecoded.TierCeiling.HasValue) {<span> / ceiling @capDecoded.TierCeiling</span>}
+                                                <p class="rec-kv">
+                                                    <span class="rec-k">Tier:</span> <span class="rec-v"><strong>@capDecoded.Tier</strong>@if (capDecoded.TierCeiling.HasValue) {<span> / ceiling @capDecoded.TierCeiling</span>}</span>
                                                 </p>
-                                                <p class="mb-1 text-muted small">
-                                                    <CardValidity Iat="capDecoded.Iat" Exp="capDecoded.Exp" />
-                                                    (until <code dir="auto">@capDecoded.ExpiresLocal</code>)
+                                                <p class="rec-kv">
+                                                    <span class="rec-k">Validity:</span>
+                                                    <span class="rec-v"><CardValidity Iat="capDecoded.Iat" Exp="capDecoded.Exp" />
+                                                    (until <code dir="auto">@capDecoded.ExpiresLocal</code>)</span>
                                                 </p>
                                                 <details class="mb-2">
                                                     <summary class="text-muted small">
@@ -1474,8 +1105,8 @@
                                                     </div>
                                                 </details>
                                                 <div class="rec-transport-section"
-                                                     style="margin-top:8px;padding:6px 10px;border:1px dashed #999;border-radius:6px;">
-                                                    <p class="mb-1 small" style="letter-spacing:0.04em;color:#666;">
+                                                     style="margin-top:8px;padding:6px 10px;border:1px dashed var(--rec-border-hi);border-radius:6px;">
+                                                    <p class="mb-1 small fw-semibold" style="color:var(--rec-text-muted);">
                                                         TRANSPORT &mdash; not covered by the signature
                                                     </p>
                                                     <p class="mb-0 text-muted small" style="word-break: break-all;">
@@ -1792,7 +1423,237 @@
                     }
                 </div>
 
-                <hr class="my-3" />
+                @* What waits for the person comes first; the services and the pairing come after it, so opening one of
+                   them moves no card. *@
+                <div class="rec-section-header">
+                    <span class="rec-section-header-title">Connected Services</span>
+                    @if (_connectedServices.Count > 0)
+                    {
+                        <span class="rec-section-header-count">@_connectedServices.Count</span>
+                    }
+                </div>
+
+                @if (_connectedServices.Count == 0)
+                {
+                    <div class="rec-vault-empty">
+                        <div class="rec-vault-empty-title">No services connected yet</div>
+                        <div class="rec-vault-empty-body">
+                            Open a service that uses Recto on another screen and start
+                            pairing a phone in your account settings there.
+                            Point your camera at the QR code it shows — your phone
+                            will guide you through the rest. Once paired, your
+                            services appear here and signing requests can reach you.
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var service in _connectedServices)
+                    {
+                        var svc = service;
+                        <button type="button"
+                                class="rec-service-row @(_pairServiceHighlightedAppId == svc.AppId ? "rec-service-row-highlighted" : null)"
+                                @onclick="() => OpenServicePanel(svc.AppId)">
+                            <div class="rec-service-row-icon">
+                                @if (!string.IsNullOrEmpty(svc.AppIconUrl))
+                                {
+                                    <img src="@svc.AppIconUrl" alt="" />
+                                }
+                                else
+                                {
+                                    <span class="rec-service-row-icon-placeholder">@GetServiceInitial(svc.AppName)</span>
+                                }
+                            </div>
+                            <div class="rec-service-row-meta">
+                                <div class="rec-service-row-name">@svc.AppName</div>
+                                @if (!string.IsNullOrEmpty(svc.AppDescription))
+                                {
+                                    <div class="rec-service-row-description">@svc.AppDescription</div>
+                                }
+                            </div>
+                            <div class="rec-service-row-activity">@FormatRelativeTime(svc.LastSeenUtc)</div>
+                            <span class="rec-service-row-chevron">›</span>
+                        </button>
+
+                        @* The bootloader keeps the key a person's approvals are checked against when that person's phone signs
+                           the service's pairing (hard rule 14.12). An app before 1.2.4 did not sign it, and the refusal goes to
+                           the service that asked, so the phone says it here. A service's page may offer a new code only once the
+                           old pairing is taken off there. *@
+                        @if (!IsDemoMode && svc.NeedsPairingAgain(DefaultConsumerAppId, _paired.PairedAt))
+                        {
+                            <div class="alert alert-warning small text-start mb-2" role="status">
+                                <div>
+                                    Pair this service once more so it can ask for your approval. Your pairing and recovery
+                                    phrase stay.
+                                </div>
+                                <div class="mt-1">
+                                    If its page shows this phone as paired, unpair it there first; the button opens the page.
+                                    Then open the page on another screen, start pairing a phone in your account settings, and
+                                    point this phone's camera at the new code.
+                                </div>
+                                @* The service this app pairs with, never the name and address a request brought: those are the
+                                   bootloader's word, and this sends the person somewhere to scan a code. *@
+                                <a class="btn btn-lg btn-outline-secondary w-100 mt-2" href="@DefaultConsumerBaseUrl"
+                                   target="_blank" rel="noopener noreferrer">Open @DefaultConsumerAppName</a>
+                            </div>
+                        }
+
+                        @* Per-service info panel (v1 scope decision b — full
+                           AppContext + paired-since + total requests). Opens
+                           inline when this service's row is tapped. Close
+                           button or another row's tap collapses it. *@
+                        @if (_openServicePanelId == svc.AppId)
+                        {
+                            <div class="rec-service-panel">
+                                <div class="rec-service-panel-header">
+                                    <div class="rec-service-panel-icon">
+                                        @if (!string.IsNullOrEmpty(svc.AppIconUrl))
+                                        {
+                                            <img src="@svc.AppIconUrl" alt="" />
+                                        }
+                                        else
+                                        {
+                                            <span class="rec-service-row-icon-placeholder">@GetServiceInitial(svc.AppName)</span>
+                                        }
+                                    </div>
+                                    <div class="rec-service-panel-meta">
+                                        <div class="rec-service-panel-name">@svc.AppName</div>
+                                        @if (!string.IsNullOrEmpty(svc.AppDescription))
+                                        {
+                                            <div class="rec-service-panel-description">@svc.AppDescription</div>
+                                        }
+                                        @if (!string.IsNullOrEmpty(svc.AppUrl))
+                                        {
+                                            <code class="rec-card-app-context-url">@svc.AppUrl</code>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="rec-service-panel-stats">
+                                    <div>
+                                        <div class="rec-service-panel-stat-label">First connected</div>
+                                        <div class="rec-service-panel-stat-value">@svc.FirstSeenUtc.ToLocalTime().ToString("MMM d, yyyy")</div>
+                                    </div>
+                                    <div>
+                                        <div class="rec-service-panel-stat-label">Last activity</div>
+                                        <div class="rec-service-panel-stat-value">@FormatRelativeTime(svc.LastSeenUtc)</div>
+                                    </div>
+                                    <div>
+                                        <div class="rec-service-panel-stat-label">Total requests</div>
+                                        <div class="rec-service-panel-stat-value">@svc.RequestCount</div>
+                                    </div>
+                                    <div>
+                                        <div class="rec-service-panel-stat-label">Service ID</div>
+                                        <div class="rec-service-panel-stat-value"><code class="rec-mono">@svc.AppId</code></div>
+                                    </div>
+                                </div>
+
+                                @* Build 6 (2026-06-02): per-service unpair affordance.
+                                   Two-step inline confirm so an accidental tap on the
+                                   top-level "Unpair" button doesn't yank the row out
+                                   from under the operator. Demo-service path
+                                   (AppId == "demo") delegates to HandleStartFreshClick
+                                   so the full demo-mode exit ceremony runs (clears
+                                   biometric + pairing-state + bootloader) — sister of
+                                   commitment that one tap in the canonical Unpair
+                                   surface fully exits demo mode, no separate "Start
+                                   fresh" rabbit hole required. *@
+                                @if (!string.IsNullOrEmpty(_unpairServiceError) && _openServicePanelId == svc.AppId)
+                                {
+                                    <div class="alert alert-warning small mb-2" role="alert">
+                                        @_unpairServiceError
+                                    </div>
+                                }
+                                @if (_pendingUnpairAppId == svc.AppId)
+                                {
+                                    <div class="rec-service-panel-unpair-confirm">
+                                        <div class="rec-service-panel-unpair-confirm-text">
+                                            @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
+                                            {
+                                                @:Exit demo mode? This clears the demo pairing on this device.
+                                            }
+                                            else
+                                            {
+                                                @:Remove <strong>@svc.AppName</strong> from this device?
+                                            }
+                                        </div>
+                                        <div class="rec-service-panel-unpair-confirm-actions">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary btn-sm"
+                                                    disabled="@_unpairServiceBusy"
+                                                    @onclick="HandleCancelUnpairServiceClick">
+                                                Cancel
+                                            </button>
+                                            <button type="button"
+                                                    class="btn btn-danger btn-sm"
+                                                    disabled="@_unpairServiceBusy"
+                                                    @onclick="() => HandleConfirmUnpairServiceAsync(svc.AppId)">
+                                                @if (_unpairServiceBusy)
+                                                {
+                                                    <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                                                }
+                                                @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
+                                                {
+                                                    @:Exit demo mode
+                                                }
+                                                else
+                                                {
+                                                    @:Confirm unpair
+                                                }
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm w-100 mb-2"
+                                            @onclick="() => HandleUnpairServiceClick(svc.AppId)">
+                                        @if (string.Equals(svc.AppId, DemoServiceAppId, StringComparison.Ordinal))
+                                        {
+                                            <span>Exit demo mode</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Unpair this service</span>
+                                        }
+                                    </button>
+                                }
+                                <button type="button" class="rec-service-panel-close" @onclick="CloseServicePanel">
+                                    ← Close details
+                                </button>
+                            </div>
+                        }
+                    }
+                }
+
+                @* Phase H (2026-05-19 night) — "Pair a service" surface.
+                   End-user binds the phone's master secp256k1 pubkey to a
+                   downstream consumer's user-account via the 8-char code the
+                   consumer minted server-side. Sister of the operator-pairing
+                   card below (which binds the PHONE to a bootloader); this
+                   binds the already-paired phone's MASTER PUBKEY to a
+                   consumer's user-account. Self-attested model: the consumer
+                   recovers the signature against the caller-supplied master
+                   pubkey rather than a pre-banked operator pubkey.
+
+                   v1 offers a single known consumer - the one the BUILD carries
+                   (Services/KnownConsumer, an embedded manifest the build machine
+                   holds; the tree names none - 2026-09-21). A build with no
+                   manifest hides this surface, like demo mode does. v1.1 polish
+                   item: fetch the known-consumers list from the bootloader and
+                   render a picker.
+
+                   Demo-mode (App Review, banked 2026-05-22): hidden when
+                   IsDemoMode is true. The Phase H pair-a-service flow needs
+                   a real bootloader to relay the JWS to a downstream consumer,
+                   and there is none in demo mode. Hiding the surface entirely
+                   prevents the reviewer from tapping it and hitting another
+                   network error.
+                *@
+                @if (!_pairServiceOpen)
+                {
+                    @addService
+                }
 
                 @* R-series step 3, hard rule 15.aa: the phone's own grants, read from the vault by its own
                    signature and revoked straight to it - a revoke never needs the platform. *@
@@ -1803,6 +1664,161 @@
                                           PhoneId="@_paired.PhoneId"
                                           IdentityKeyAlias="@KeyAlias" />
                 }
+
+                @* Phase 2 disclosure pattern — collapse the bootloader detail
+                   surface by default so the operator's pending-requests view
+                   is the load-bearing surface on the main screen. The trust
+                   indicator ("Paired") stays visible; the diagnostic-detail
+                   lookup (bootloader id, phone id, algorithm, TLS pin, paired
+                   at, managed secrets list) hides behind a tap on the summary
+                   row. The owner's 2026-05-18 ask: "I dislike having the Unpair
+                   button on the main screen" — the full Unpair + Registered
+                   Phones migration to Settings.razor is queued separately;
+                   collapsing the diagnostic detail is the part that drops in
+                   without touching the wider routing surface. Native HTML
+                   <details>/<summary> works identically on iOS WebKit +
+                   Android WebView so the cross-platform style-parity rule
+                   from earlier in the sprint is preserved automatically. *@
+                @* ontoggle re-renders on open, so "Last heard" is current when read. *@
+                <details class="rec-pairing-details" @ontoggle="@(() => { })">
+                    <summary class="rec-pairing-summary">
+                        <span class="rec-pairing-summary-label">Pairing details</span>
+                        <span class="rec-pairing-summary-hint">Tap to view</span>
+                    </summary>
+                    <div class="rec-pairing-body">
+                        <p class="text-muted small mb-3">
+                            This phone is paired with the bootloader at
+                            <code>@(_paired!.BootloaderUrl)</code>.
+                        </p>
+                        @*
+                            Long-string trust artifacts (TLS pin, Phone id, Bootloader id) render
+                            in FULL inline with a Copy button below — no ellipsis truncation.
+                            "we don't hide anything from you" is the trust signal App Review tends
+                            to reward, and operators NEED to be able to cross-reference these values
+                            across devices (TLS pin in particular when the bootloader's cert
+                            rotates). The QR-code button is a v1.2 follow-up that depends on the
+                            `recto/qr/` substrate primitive (Phase 1 of the new 5-phase queue).
+                            Until that ships, Copy alone covers the "move this value to another
+                            device" use case via the standard mobile-OS clipboard channel.
+                        *@
+                        <dl class="small text-start text-muted mb-3">
+                            <dt class="fw-normal">Bootloader id</dt>
+                            <dd class="text-break">
+                                <code>@_paired.BootloaderId</code>
+                                <div class="rec-artifact-actions">
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary rec-artifact-copy"
+                                            @onclick="@(async () => await CopyArtifactAsync("bootloaderId", _paired!.BootloaderId))">
+                                        @(_pairingCopiedKey == "bootloaderId" ? "Copied" : "Copy")
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary rec-artifact-qr"
+                                            @onclick="@(() => ShowQrModal("bootloaderId", "Bootloader id", _paired!.BootloaderId))">
+                                        QR
+                                    </button>
+                                </div>
+                            </dd>
+                            <dt class="fw-normal">Phone id</dt>
+                            <dd class="text-break">
+                                <code>@_paired.PhoneId</code>
+                                <div class="rec-artifact-actions">
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary rec-artifact-copy"
+                                            @onclick="@(async () => await CopyArtifactAsync("phoneId", _paired!.PhoneId))">
+                                        @(_pairingCopiedKey == "phoneId" ? "Copied" : "Copy")
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary rec-artifact-qr"
+                                            @onclick="@(() => ShowQrModal("phoneId", "Phone id", _paired!.PhoneId))">
+                                        QR
+                                    </button>
+                                </div>
+                            </dd>
+                            <dt class="fw-normal">Algorithm</dt>
+                            <dd><code>@EnclaveKeys.Algorithm</code></dd>
+                            <dt class="fw-normal">Server key</dt>
+                            <dd class="text-break">
+                                @* 2026-09-16: the identity the phone trusts above TLS. A
+                                   certificate change is answered by /v0.4/attest, signed
+                                   by this key. Absent = a pairing from before this build
+                                   or an unsigned bootloader -- a certificate change then
+                                   needs one re-pair. *@
+                                @if (string.IsNullOrEmpty(_paired.BootloaderPairPubkeyHex))
+                                {
+                                    <span class="text-warning">none (re-pair to capture)</span>
+                                }
+                                else
+                                {
+                                    <code>@(_paired.BootloaderPairPubkeyHex.Length > 16
+                                        ? _paired.BootloaderPairPubkeyHex[..8] + "…" + _paired.BootloaderPairPubkeyHex[^8..]
+                                        : _paired.BootloaderPairPubkeyHex)</code>
+                                }
+                            </dd>
+                            <dt class="fw-normal">TLS pin</dt>
+                            <dd class="text-break">
+                                @if (string.IsNullOrEmpty(_paired.BootloaderSpkiPin))
+                                {
+                                    @* Real bootloader paired without a pinned cert — amber
+                                       warning is canonically correct: operators SHOULD see this
+                                       when their bootloader doesn't have cert pinning configured.
+                                       Demo mode never reaches this branch because
+                                       RunDemoPairFlowAsync populates BootloaderSpkiPin with
+                                       a synthetic SHA-256 base64url value (see
+                                       DemoBootloaderSpkiPin constant block above). *@
+                                    <span class="text-warning">none (system trust only)</span>
+                                }
+                                else
+                                {
+                                    <code>@_paired.BootloaderSpkiPin</code>
+                                    @if (IsDemoMode)
+                                    {
+                                        @* Demo-mode honesty marker: the pin above is a
+                                           deterministic SHA-256 of a known demo string, not
+                                           a real bootloader's SPKI hash. Shows reviewers
+                                           what the TLS pin FEATURE looks like (and lets
+                                           them exercise Copy / QR on a load-bearing trust
+                                           artifact, demonstrating the v1.1 substrate
+                                           primitive) without faking real cryptographic
+                                           pinning. Banked 2026-05-22 evening per option B
+                                           of the honest-trade-off matrix. *@
+                                        <div class="text-muted small mt-1">
+                                            demo placeholder — real pairing pins the bootloader's SPKI hash
+                                        </div>
+                                    }
+                                    <div class="rec-artifact-actions">
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary rec-artifact-copy"
+                                                @onclick="@(async () => await CopyArtifactAsync("tlsPin", _paired!.BootloaderSpkiPin!))">
+                                            @(_pairingCopiedKey == "tlsPin" ? "Copied" : "Copy")
+                                        </button>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary rec-artifact-qr"
+                                                @onclick="@(() => ShowQrModal("tlsPin", "TLS pin", _paired!.BootloaderSpkiPin!))">
+                                            QR
+                                        </button>
+                                    </div>
+                                }
+                            </dd>
+                            <dt class="fw-normal">Paired at</dt>
+                            <dd>@_paired.PairedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd>
+                            @* Set by each verified poll; in memory, so a fresh launch reads "not yet". *@
+                            <dt class="fw-normal">Last heard from the bootloader</dt>
+                            <dd>@LastHeard.Describe(_lastHeardAt, DateTimeOffset.UtcNow)</dd>
+                        </dl>
+                        @if (_paired.ManagedSecrets.Count > 0)
+                        {
+                            <div class="text-start small mb-0">
+                                <p class="mb-1 fw-semibold">Managed secrets (@_paired.ManagedSecrets.Count)</p>
+                                <ul class="list-unstyled mb-0">
+                                    @foreach (var secret in _paired.ManagedSecrets)
+                                    {
+                                        <li class="text-muted"><code>@secret.Service</code>/<code>@secret.SecretName</code> &mdash; @secret.Algorithm</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                    </div>
+                </details>
 
                 @* Phase 2 disclosure — Registered Phones stays on the main
                    screen (critical security feature: operators with N paired
@@ -2020,9 +2036,7 @@
                    QR don't need the App Store reviewer demo guidance. *@
                 <div class="alert mb-3 text-start" role="alert"
                      hidden="@_firstPairCeremonyActive"
-                     style="background: rgba(13, 202, 240, 0.18);
-                            border: 1px solid var(--bs-info, #0dcaf0);
-                            color: #e0f6ff;">
+                     style="background: #0c3743; border: 1px solid #0dcaf0; color: #e0f6ff;">
                     <strong style="color: #ffffff;">App Store reviewer — demo mode access:</strong>
                     Enter pairing code
                     <code style="background: rgba(13, 202, 240, 0.4);
@@ -2565,7 +2579,7 @@
 
     // What the panels above the cards say, as drawn: as one comes, goes or changes its words, every card moves. Asked as
     // the page is drawn, above the cards. The code's countdown is one line of one length and moves nothing.
-    private (string? Totp, string? Title, string? Identity, string? Refusal, string? Polling, bool Notices) _panelsDrawn;
+    private (string? Totp, string? Title, string? Identity, string? Refusal, string? Polling, bool Notices, string? Service) _panelsDrawn;
 
     private void HoldAsPanelsMove(bool totp)
     {
@@ -2574,7 +2588,8 @@
             Said(_identityError) is null ? null : $"{_identityErrorTitle}/{_reverifying}", Said(_identityError),
             _keyRefusal.Text is { } refused
                 ? $"{_keyRefusal.Title}/{refused}/{DeviceSettings.CanOpenFor(_biometrics.Status)}" : null,
-            Said(_pollingError) is { } polling ? $"{polling}/{_retrying}" : null, NotificationsOff);
+            Said(_pollingError) is { } polling ? $"{polling}/{_retrying}" : null, NotificationsOff,
+            _pairServiceOpen ? $"{_pairServiceCode}/{_pairServiceError}/{_pairServiceSuccessMessage}/{_pairServiceFingerprint}" : null);
         if (panels == _panelsDrawn) return;
         _panelsDrawn = panels;
         Cards.HoldFrom();
@@ -3175,7 +3190,7 @@
                 {
                     await JS.InvokeVoidAsync(
                         "eval",
-                        "var el = document.getElementById('pair-service-code'); if (el) { var d = el.closest('details'); if (d) { d.open = true; el.focus(); } }");
+                        "var el = document.getElementById('pair-service-code'); if (el) { var d = el.closest('details'); if (d) { d.open = true; d.scrollIntoView(); el.focus({ preventScroll: true }); } }");
                 }
                 catch
                 {
@@ -4279,6 +4294,13 @@
             _pairServiceBusyText = string.Empty;
             StateHasChanged();
         }
+    }
+
+    // Its heading tapped, or Done after a pairing: the panel closes and goes back under the services, and what waits is
+    // first again. While a pairing runs the heading does nothing, so its result is never behind a closed panel.
+    private void PutAddServiceBack()
+    {
+        if (!_pairServiceBusy) _pairServiceOpen = false;
     }
 
     private void DismissPairServiceSuccess()

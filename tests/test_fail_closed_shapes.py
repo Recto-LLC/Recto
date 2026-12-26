@@ -35,6 +35,8 @@ Pinned elsewhere, named here so the map is whole:
        test_no_service_names_in_logs.py (the ACL, the pairing relay, code minting),
        test_bootloader_start_line_token_source.py (the startup banner counts),
        and this file's catch-all source scan (test_15ab_...)
+  15.ac a look changes values, never a card:
+       Recto.Shared.Tests/Services/LooksTests.cs
 """
 from __future__ import annotations
 

@@ -19,4 +19,4 @@
            color: var(--rec-text-muted); background: transparent; }
 .uv-chip.on { border-color: var(--rec-accent); color: var(--rec-accent-hi); background: var(--rec-accent-bg); }
 .uv-note { font-size: .78rem; color: var(--rec-text-muted); margin: .45rem 0 0; }
-.uv-btn-stop { background: var(--rec-danger); color: #fff; border-color: var(--rec-danger); }
+.uv-btn-stop { background: var(--rec-danger-fill); color: #fff; border-color: var(--rec-danger-fill); }
