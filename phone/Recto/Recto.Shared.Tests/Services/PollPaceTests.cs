@@ -119,6 +119,20 @@ public sealed class PollPaceTests : IDisposable
         await loop.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>The host's side, read as it is written: no test runs a MAUI window.</summary>
+    [Fact]
+    public void AWindowIsBehind_UntilItIsActivated()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "Recto", "App.xaml.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var app = System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "Recto", "App.xaml.cs"));
+        Assert.True(app.IndexOf("InMemoryAppInFront.SetGlobal(false);", StringComparison.Ordinal)
+            < app.IndexOf("window.Stopped +=", StringComparison.Ordinal));
+        Assert.Contains("window.Activated += (_, _) => Recto.Shared.Services.InMemoryAppInFront.SetGlobal(true);", app);
+        Assert.DoesNotContain("window.Created +=", app);
+    }
+
     [Fact]
     public async Task APausedLoop_EndsWhenItIsCancelled()
     {

@@ -33,6 +33,8 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
     private readonly IPairingStateService _pairing = Substitute.For<IPairingStateService>();
     private readonly IConnectedServiceRegistry _registry = Substitute.For<IConnectedServiceRegistry>();
     private readonly IUnpairService _unpair = Substitute.For<IUnpairService>();
+    private readonly IPushWakeSignal _wake = Substitute.For<IPushWakeSignal>();
+    private readonly NoRoute _route = new();
     private readonly ServiceProvider _services;
     private readonly HtmlRenderer _renderer;
     private HtmlRootComponent _root;
@@ -49,7 +51,7 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
         _unpair.UnpairAllAsync(default!, default).ReturnsForAnyArgs(new UnpairAllResult(UnpairAllStatus.Completed));
 
         var tokens = Substitute.For<IPushTokenService>();
-        IBootloaderClient client = new BootloaderClient(new HttpClient(new NoRoute()), NullLogger<BootloaderClient>.Instance);
+        IBootloaderClient client = new BootloaderClient(new HttpClient(_route), NullLogger<BootloaderClient>.Instance);
         _services = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
             .AddSingleton<IComponentActivator>(this)
@@ -64,7 +66,7 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
             .AddSingleton(Substitute.For<IBtcSignService>()).AddSingleton(Substitute.For<IEd25519ChainSignService>())
             .AddSingleton(Substitute.For<ITronSignService>()).AddSingleton(Substitute.For<IPinningService>())
             .AddSingleton(Substitute.For<IGenesisStateService>()).AddSingleton(Substitute.For<IJSRuntime>())
-            .AddSingleton(Substitute.For<IPushWakeSignal>()).AddSingleton<IAppInFront>(new InMemoryAppInFront()).AddSingleton(Substitute.For<IPushTokenRefreshSignal>())
+            .AddSingleton(_wake).AddSingleton<IAppInFront>(new InMemoryAppInFront()).AddSingleton(Substitute.For<IPushTokenRefreshSignal>())
             .BuildServiceProvider();
         _renderer = new HtmlRenderer(_services, NullLoggerFactory.Instance);
     }
@@ -105,6 +107,29 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
         page = await TextAsync();
         Assert.DoesNotContain("does not run without it", page);
         Assert.Contains("Demo mode active", page);
+    }
+
+    /// <summary>A push can start the app behind a locked screen (an iPhone, 2026-12-29: it asked there, unsigned).</summary>
+    [Fact]
+    public async Task StartedBehindTheScreen_NothingIsAsked_UntilThePersonSeesIt()
+    {
+        InMemoryAppInFront.SetGlobal(false);
+        try
+        {
+            Paired(Demo() with { BootloaderUrl = "https://b.example" });
+            await OpenAsync();
+            _wake.WakeRequested += Raise.Event<Action>();
+            await Task.Delay(300);
+            Assert.Equal(0, _route.Asks);
+
+            InMemoryAppInFront.SetGlobal(true);
+            for (var i = 0; i < 100 && _route.Asks < 2; i++) await Task.Delay(50);
+            Assert.True(_route.Asks >= 2, $"{_route.Asks}");       // its cards, and its phones
+        }
+        finally
+        {
+            InMemoryAppInFront.SetGlobal(true);
+        }
     }
 
     [Fact]
@@ -320,8 +345,14 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
 
     private sealed class NoRoute : HttpMessageHandler
     {
+        private int _asks;
+        public int Asks => Volatile.Read(ref _asks);
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => throw new HttpRequestException("no route");
+        {
+            Interlocked.Increment(ref _asks);
+            throw new HttpRequestException("no route");
+        }
     }
 
     private sealed class StillNavigation : NavigationManager

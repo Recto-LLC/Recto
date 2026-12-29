@@ -21,16 +21,17 @@ public partial class App : Application
             Recto.Shared.Services.InMemoryAppResumeSignal.SignalResumedGlobal();
         };
 
-        // Off the screen (behind another app, or the screen off) the bootloader is not asked for cards. A window made
-        // while the last one was stopped is in front, and never "resumes": its creation says so. Only the newest window
-        // says "behind": Android may stop the one it replaced after the new one is on the screen.
+        // Off the screen (behind another app, or the screen off) the bootloader is not asked for cards. A window is behind
+        // until it is activated, which every platform says as the person first sees it: a push can start the app behind a
+        // locked screen, where an iPhone's poll key cannot sign. Only the newest window says "behind" later on: Android may
+        // stop the one it replaced after the new one is on the screen.
+        Recto.Shared.Services.InMemoryAppInFront.SetGlobal(false);
         _newest = new WeakReference<Window>(window);
         window.Stopped += (sender, _) =>
         {
             if (_newest.TryGetTarget(out var newest) && ReferenceEquals(sender, newest))
                 Recto.Shared.Services.InMemoryAppInFront.SetGlobal(false);
         };
-        window.Created += (_, _) => Recto.Shared.Services.InMemoryAppInFront.SetGlobal(true);
         window.Activated += (_, _) => Recto.Shared.Services.InMemoryAppInFront.SetGlobal(true);
 
 #if WINDOWS

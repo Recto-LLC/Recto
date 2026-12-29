@@ -7,13 +7,17 @@ namespace Recto.Shared.Services;
 /// </summary>
 public interface IAppInFront
 {
+    /// <summary>Whether it is now.</summary>
+    bool IsInFront { get; }
+
     /// <summary>Ends when the app is in front: at once when it is now.</summary>
     Task UntilInFrontAsync(CancellationToken ct);
 }
 
 /// <summary>
 /// Told by the host's window (<c>App.xaml.cs</c>). One state for the process, as a new window can take an old one's place,
-/// and in front until told otherwise: a host that says nothing goes on asking.
+/// and in front until told otherwise: a host that says nothing goes on asking. A phone's host says "behind" as it makes a
+/// window and "in front" once the person sees it: a push can start the app behind a locked screen.
 /// </summary>
 public sealed class InMemoryAppInFront : IAppInFront
 {
@@ -36,6 +40,11 @@ public sealed class InMemoryAppInFront : IAppInFront
             }
         }
         back?.TrySetResult();
+    }
+
+    public bool IsInFront
+    {
+        get { lock (s_gate) return s_behind is null; }
     }
 
     public Task UntilInFrontAsync(CancellationToken ct)

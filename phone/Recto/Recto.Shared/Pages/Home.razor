@@ -2879,7 +2879,8 @@
             else
             {
                 StartPolling();
-                await RefreshRegisteredPhonesAsync(CancellationToken.None);
+                if (InFront.IsInFront) await RefreshRegisteredPhonesAsync(CancellationToken.None);
+                else _ = RefreshPhonesOnceSeenAsync(_pollCts!.Token);
             }
         }
 
@@ -2979,6 +2980,8 @@
                 // Before the ask: a wake that found nothing reached this phone all the same.
                 await PushSync.RecordWakeAsync(_paired, CancellationToken.None);
                 await ReadWakeProvenAsync();
+                // Off the screen the phone's own notice is what the person sees, and coming back asks at once.
+                if (!InFront.IsInFront) return;
                 await RefreshPendingAsync(_pollCts?.Token ?? CancellationToken.None);
             }
             catch
@@ -3078,6 +3081,20 @@
                 // Quiet by design; see PushTokenSync.
             }
         });
+    }
+
+    /// <summary>The app was started behind the screen, by a push: the phone list is read when the person first sees it.</summary>
+    private async Task RefreshPhonesOnceSeenAsync(CancellationToken ct)
+    {
+        try
+        {
+            await InFront.UntilInFrontAsync(ct);
+            await InvokeAsync(() => RefreshRegisteredPhonesAsync(ct));
+        }
+        catch (OperationCanceledException)
+        {
+            // The page went first.
+        }
     }
 
     /// <summary>Whether the quiet pace is earned, read again whenever a wake or a token may have changed it.</summary>

@@ -1,4 +1,4 @@
-# Recto Agentic 1.2.8 (build 29)
+# Recto Agentic 1.2.8 (build 30)
 
 The phone app and the bootloader. It follows 1.2.7 (build 28). A phone keeps its
 pairing, its keys and its recovery phrase, and nothing on the wire changes: either
@@ -18,8 +18,8 @@ A push still brings a new card at once.
 
 **Off the screen it does not go on asking.** Behind another app, or with the screen
 off, nothing it found was shown. The notification that tells you of a card comes from
-the push, as before. A push that reaches the app has it look once, and opening Recto
-looks at once.
+the push, as before, and opening Recto looks at once. A push that starts the app behind
+a locked screen does not start the asking.
 
 **A request to share a saved key now rings your phone.** A service's request for a
 grant, or to end one, was the one kind of card that sent no push: you saw it only with
