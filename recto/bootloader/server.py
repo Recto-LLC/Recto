@@ -289,8 +289,8 @@ def poll_key_delegation_payload(public_key_b64u: str, poll_public_key_b64u: str)
 # The three legal signed_poll_mode values. "advisory" is the DEFAULT:
 # Build 12 phones in both stores poll bare, so a hard require would
 # brick the shipped app (Hard Rule #1 back-compat). Advisory allows
-# every poll and logs the per-poll verdict (signed-valid /
-# signed-invalid / unsigned) so an operator can watch the evidence
+# every poll and logs the verdict (signed-valid / unsigned once and then
+# every few minutes with a count, signed-invalid each time) so an operator can watch the evidence
 # window before flipping to "required" (the flip ceremony:
 # advisory -> evidence window -> flip -> single redeploy).
 SIGNED_POLL_MODES = ("off", "advisory", "required")
@@ -356,6 +356,105 @@ def _count_acl(outcome: str) -> int:
     with _ACL_COUNTS_LOCK:
         _ACL_COUNTS[outcome] += 1
         return _ACL_COUNTS[outcome]
+
+
+#: A line that repeats is written at once the first time, and then once per this many seconds with a count.
+ROUTINE_LOG_SECONDS = 300.0
+
+#: The reads that repeat all day, whose access line is a routine one. Every other request is written each time.
+ROUTINE_READS = ("/v0.4/pending", "/v0.4/manage/phones", "/v0.4/connections", "/v0.4/connections/secret", "/v0.4/health")
+
+
+class RoutineLog:
+    """Says a line that repeats once, then once an interval with how many it stands for and when the last one was.
+
+    A paired phone asks for its cards every few seconds and each ask is the same line, so the log held little else. The
+    first is written at once, and so is the first after a quiet stretch and the first of another ``kind`` (a verdict that
+    changed). The rest are counted and written when the interval ends, by one timer for them all: a phone that stops
+    asking still leaves its last count and time. For what went as it should; a refusal or a bad signature is written each
+    time."""
+
+    _MOST = 1024   # what is counted at once; past it a line is written each time, as if there were no count
+
+    class _Said:
+        def __init__(self, kind: str, ends: float) -> None:
+            self.kind = kind
+            self.ends = ends
+            self.asks = 0
+            self.last = 0.0
+            self.write: Callable[[int, str], None] | None = None
+
+    def __init__(self, interval_seconds: float = ROUTINE_LOG_SECONDS, timer: Callable[..., Any] = threading.Timer,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._interval = interval_seconds
+        self._timer = timer
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._said: dict[Any, RoutineLog._Said] = {}      # in the order their intervals end: all are as long
+        self._waiting = False                             # the one timer is out
+
+    def note(self, what: Any, kind: str, write: Callable[[int, str], None]) -> None:
+        """``write(asks, last)`` writes the line: now for a first one (``last`` is then empty), later for the counted."""
+        with self._lock:
+            before = self._said.get(what)
+            if before is not None and before.kind == kind:
+                before.asks += 1
+                before.last = time.time()
+                before.write = write
+                return
+            self._said.pop(what, None)
+            if len(self._said) < self._MOST:
+                self._said[what] = self._Said(kind, self._clock() + self._interval)
+                self._wait()
+        self._write(before)
+        write(1, "")
+
+    def forget(self, what: Any) -> None:
+        """Another outcome was written in full: what was counted is written, and the next one is a first again."""
+        with self._lock:
+            before = self._said.pop(what, None)
+        self._write(before)
+
+    def _wait(self) -> None:
+        """Under the lock: one timer to the end of the first interval, when there is one and none is out."""
+        if self._waiting or not self._said:
+            return
+        first = next(iter(self._said.values()))
+        # A second at the least, so that ends close together are one waking.
+        timer = self._timer(max(1.0, first.ends - self._clock()), self._ended)
+        timer.daemon = True
+        try:
+            timer.start()
+            self._waiting = True
+        except RuntimeError:   # no thread to wait in: nothing is counted, and what was is written now
+            left = list(self._said.values())
+            self._said.clear()
+            for said in left:
+                self._write(said)
+
+    def _ended(self) -> None:
+        with self._lock:
+            self._waiting = False
+            now = self._clock()
+            over = [(what, said) for what, said in self._said.items() if said.ends <= now]
+            for what, said in over:
+                self._said.pop(what)
+                if said.asks:
+                    # Still asking: the count goes on in a new interval, and nothing is written until it ends.
+                    self._said[what] = self._Said(said.kind, now + self._interval)
+            self._wait()
+        for _, said in over:
+            self._write(said)
+
+    @staticmethod
+    def _write(said: "RoutineLog._Said | None") -> None:
+        if said is not None and said.asks and said.write is not None:
+            said.write(said.asks, datetime.fromtimestamp(said.last, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def _counted(asks: int, last: str) -> str:
+    """The end of a routine line: nothing for a first one, or how many it stands for and when the last was."""
+    return f" ({asks} more, the last at {last})" if last else ""
 
 
 def _connection_key_matches(pattern: str, key: str) -> bool:
@@ -546,6 +645,8 @@ class BootloaderConfig:
     # wake push to the target phone's registered token; polling stays
     # the fallback path.
     push_dispatcher: Any = None
+    # What the log says of the checks that repeat (RoutineLog). One per server: create_server makes it.
+    routine_log: RoutineLog = RoutineLog()
     # Public URL list emitted to phones at registration as
     # `bootloader_urls` (primary first). Empty = field omitted (v1
     # behavior). Phones persist the list so a future multi-region /
@@ -1189,7 +1290,12 @@ class BootloaderHandler(BaseHTTPRequestHandler):
             # what a service asked for (a key it reads) - Recto logs
             # neither (owner ruling 2026-11-22).
             shown = "&".join(f"{quote(name, safe='')}=***" for name, _value in pairs)
-            print(f"[bootloader] GET {url.path}{'?' + shown if shown else ''}", flush=True)
+            line = f"[bootloader] GET {url.path}{'?' + shown if shown else ''}"
+            if url.path in ROUTINE_READS:
+                self.config.routine_log.note(("read", url.path), "", lambda asks, last: print(
+                    line + _counted(asks, last), flush=True))
+            else:
+                print(line, flush=True)
             if url.path == "/v0.4/registration_challenge":
                 self._handle_registration_challenge(url)
             elif url.path == "/v0.4/pending":
@@ -2563,9 +2669,9 @@ class BootloaderHandler(BaseHTTPRequestHandler):
             approver.phone_id)
         self._send_json(HTTPStatus.OK, {"resolved": True})
 
-    def _notify_push(self, req: PendingRequest) -> None:
-        """Fire a best-effort wake push for a just-queued
-        request. Never raises, never blocks the request path -- the
+    def _notify_push(self, req: Any) -> None:
+        """Fire a best-effort wake push for a just-queued card (a
+        PendingRequest, or a user vault's GrantRequest). Never raises, never blocks the request path -- the
         dispatcher does the send on a daemon thread and logs failures
         (push is a delivery HINT; polling remains the fallback).
         No-op when no dispatcher is configured or the target phone has
@@ -2629,10 +2735,10 @@ class BootloaderHandler(BaseHTTPRequestHandler):
                     ),
                 })
                 return False
-            log.info(
-                "poll verdict=unsigned mode=%s path=%s phone_id=%s",
-                mode, path, phone.phone_id,
-            )
+            cfg.routine_log.note(("poll", path, phone.phone_id), f"unsigned {mode}", lambda asks, last: log.info(
+                "poll verdict=unsigned mode=%s path=%s phone_id=%s%s",
+                mode, path, phone.phone_id, _counted(asks, last),
+            ))
             return True
 
         # A half-supplied pair (sig without ts, or ts without sig) can
@@ -2641,10 +2747,10 @@ class BootloaderHandler(BaseHTTPRequestHandler):
         verdict = "signed-valid" if self._poll_signature_valid(phone, path) else "signed-invalid"
 
         if verdict == "signed-valid":
-            log.info(
-                "poll verdict=signed-valid mode=%s path=%s phone_id=%s",
-                mode, path, phone.phone_id,
-            )
+            cfg.routine_log.note(("poll", path, phone.phone_id), f"signed-valid {mode}", lambda asks, last: log.info(
+                "poll verdict=signed-valid mode=%s path=%s phone_id=%s%s",
+                mode, path, phone.phone_id, _counted(asks, last),
+            ))
             return True
         if mode == "required":
             self._send_json(HTTPStatus.UNAUTHORIZED, {
@@ -2655,6 +2761,7 @@ class BootloaderHandler(BaseHTTPRequestHandler):
                 ),
             })
             return False
+        cfg.routine_log.forget(("poll", path, phone.phone_id))
         log.warning(
             "poll verdict=signed-invalid mode=%s path=%s phone_id=%s",
             mode, path, phone.phone_id,
@@ -7998,8 +8105,11 @@ class BootloaderHandler(BaseHTTPRequestHandler):
                 # so a window of granted traffic never looks like an idle one.
                 # INFO, not DEBUG: it has to survive a default logging
                 # configuration. The outcome and its count only (15.ab).
-                logger.info("connections key ACL: ADMITTED (%d admitted reads since import)",
-                            _count_acl("admitted"))
+                # Said at once, then every few minutes: the count carries the
+                # reads between (2026-12-29).
+                admitted = _count_acl("admitted")
+                cfg.routine_log.note("admitted", "", lambda _asks, _last: logger.info(
+                    "connections key ACL: ADMITTED (%d admitted reads since import)", admitted))
                 return True
         if not cfg.connections_key_acl_enforce:
             logger.warning(
@@ -8910,6 +9020,8 @@ class BootloaderHandler(BaseHTTPRequestHandler):
                       gr.RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS}.get(e.name, HTTPStatus.BAD_REQUEST)
             self._send_json(status, {"error": e.name, "detail": e.detail})
             return
+        # Rings the subject's bound phone and no other (hard rule 15.z): the request names that phone alone.
+        self._notify_push(req)
         self._send_json(HTTPStatus.OK, {"request_id": req.request_id, "expires_at_unix": req.expires_at})
 
     def _handle_user_vault_grant_request_status(self, url: Any) -> None:
@@ -9700,6 +9812,10 @@ class BootloaderHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(payload)
+        if status >= 400 and self.command == "GET" and (path := urlparse(self.path).path) in ROUTINE_READS:
+            # A routine read is counted, not written each time; one that was refused is written, with its status. Said last: a
+            # caller that hung up mid-answer makes a second one here, which is sent to no one.
+            print(f"[bootloader] GET {path} answered {int(status)}", flush=True)
 
     def log_message(self, format: str, *args: Any) -> None:
         # Override default stderr logging to use Recto's logging
@@ -10009,6 +10125,9 @@ class _LockedHTTPServer(ThreadingHTTPServer):
     """The bootloader's HTTP server: releases the store lock when it closes."""
 
     store_lock: Any = None
+    #: Connections that may wait to be taken. The library's own number is 5, and phones and services that ask in the same
+    #: moment were refused past it.
+    request_queue_size = 128
 
     def server_close(self) -> None:
         try:
@@ -10217,6 +10336,7 @@ def create_server(
     if ssl_context is not None:
         server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
     BootloaderHandler.config = BootloaderConfig()
+    BootloaderHandler.config.routine_log = RoutineLog()
     BootloaderHandler.config.bootloader_id = (
         bootloader_id if bootloader_id is not None else str(uuid.uuid4())
     )
@@ -10748,8 +10868,8 @@ def create_server(
         _poll_log.info(
             "signed_poll_mode=advisory: possession-of-phone_id reads are "
             "ALLOWED (not the phone list or owner-slot cards, which need a "
-            "verified signature in every mode) and each poll's verdict (signed-valid / "
-            "signed-invalid / unsigned) is logged. Flip to 'required' "
+            "verified signature in every mode) and each phone's verdict is "
+            "logged: signed-valid and unsigned once, then every few minutes with a count; signed-invalid each time. Flip to 'required' "
             "once the evidence window shows every live phone signing."
         )
     elif signed_poll_mode == "off":

@@ -20,6 +20,7 @@ namespace Recto.Shared.Tests.Services;
 
 /// <summary>The home page itself, rendered: what a person reads as a code is scanned, as the app comes back and in the
 /// demo. The phone's services are stand-ins; the words are the page's own.</summary>
+[Collection("AppInFront")]   // a page that starts to poll ends the last one's, in the whole process
 public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
 {
     private const string Lookalike = "https://bootl\u043eader.example.com:8443/";
@@ -63,7 +64,7 @@ public sealed class HomePageTests : IAsyncDisposable, IComponentActivator
             .AddSingleton(Substitute.For<IBtcSignService>()).AddSingleton(Substitute.For<IEd25519ChainSignService>())
             .AddSingleton(Substitute.For<ITronSignService>()).AddSingleton(Substitute.For<IPinningService>())
             .AddSingleton(Substitute.For<IGenesisStateService>()).AddSingleton(Substitute.For<IJSRuntime>())
-            .AddSingleton(Substitute.For<IPushWakeSignal>()).AddSingleton(Substitute.For<IPushTokenRefreshSignal>())
+            .AddSingleton(Substitute.For<IPushWakeSignal>()).AddSingleton<IAppInFront>(new InMemoryAppInFront()).AddSingleton(Substitute.For<IPushTokenRefreshSignal>())
             .BuildServiceProvider();
         _renderer = new HtmlRenderer(_services, NullLoggerFactory.Instance);
     }

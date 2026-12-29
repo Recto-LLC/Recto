@@ -88,12 +88,14 @@ public static class AndroidPushWakeNotice
         }
     }
 
-    /// <summary>True when the person opened the app by tapping the wake's notification.</summary>
+    /// <summary>True when the person opened the app by tapping the wake's notification. Not when Android opens it from
+    /// the recent apps with the intent of an earlier tap: no wake came then.</summary>
     public static bool IsWakeTap(Intent? intent)
     {
         try
         {
-            return intent?.GetStringExtra(PushWakeNotice.MarkerKey) == PushWakeNotice.Marker;
+            return intent?.GetStringExtra(PushWakeNotice.MarkerKey) == PushWakeNotice.Marker
+                && !intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory);
         }
         catch
         {

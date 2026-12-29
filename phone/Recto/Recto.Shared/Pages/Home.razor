@@ -59,6 +59,7 @@
 @inject PushTokenSync PushSync
 @inject IPushTokenRefreshSignal PushTokenRefresh
 @inject IAppResumeSignal AppResume
+@inject IAppInFront InFront
 @* What each request id was first shown with, kept by the app rather than by the page. *@
 @inject Recto.Shared.Capability.SeenPayloads SeenCards
 
@@ -2297,7 +2298,8 @@
     // LTC, DOGE, BCH, SOL, XLM, XRP, TRON). Same alias again -- four
     // services pointing at the same row in storage.
     private const string TronKeyAlias = "default";
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
+    // How often the bootloader is asked for cards (PollPace).
+    private readonly PollPace _pace = new();
 
     // App Store review demo-mode (banked 2026-05-22 for Apple Guideline 2.1(a)
     // resubmission). Apple's reviewer rejected 1.0 (2) because they couldn't
@@ -2935,6 +2937,8 @@
         // handler discipline). A push nudges an immediate pending-fetch.
         _pushWakeHandler = OnPushWakeRequested;
         PushWake.WakeRequested += _pushWakeHandler;
+        if (PushWake.TryConsumeUnheard()) await PushSync.RecordWakeAsync(_paired, CancellationToken.None);
+        await ReadWakeProvenAsync();
 
         // The push token, kept current. Subscribe first, then drop any
         // refresh that arrived with nobody listening (the launch sync below
@@ -2969,8 +2973,12 @@
         _ = InvokeAsync(async () =>
         {
             if (_disposed || _paired is null || IsDemoMode) return;
+            _pace.Woken();
             try
             {
+                // Before the ask: a wake that found nothing reached this phone all the same.
+                await PushSync.RecordWakeAsync(_paired, CancellationToken.None);
+                await ReadWakeProvenAsync();
                 await RefreshPendingAsync(_pollCts?.Token ?? CancellationToken.None);
             }
             catch
@@ -3014,6 +3022,7 @@
                 StateHasChanged();
             }
             if (_paired is null || IsDemoMode) return;
+            _pace.InFront();
             PushTokenRefresh.TryConsumeDue();
             KickPushTokenSync();
             if (_pollCts is null)
@@ -3060,6 +3069,8 @@
             try
             {
                 var outcome = await PushSync.SyncAsync(paired, url, CancellationToken.None);
+                // A token sent just now is a new one, and no wake has come by it yet.
+                await InvokeAsync(ReadWakeProvenAsync);
                 System.Diagnostics.Debug.WriteLine($"[Recto/Push] token sync: {outcome}");
             }
             catch
@@ -3067,6 +3078,22 @@
                 // Quiet by design; see PushTokenSync.
             }
         });
+    }
+
+    /// <summary>Whether the quiet pace is earned, read again whenever a wake or a token may have changed it.</summary>
+    private async Task ReadWakeProvenAsync() => _pace.WakeProven = await PushSync.WakeProvenAsync(_paired, CancellationToken.None);
+
+    /// <summary>
+    /// The phone found a card by asking while a wake was due for it. When none has come a little later, wakes no longer
+    /// reach this phone: it goes back to the quick pace and sends its token again.
+    /// </summary>
+    private async Task JudgeWakeAsync(long found)
+    {
+        await Task.Delay(PollPace.WakeGrace);
+        if (_disposed || _pace.WakeCameFor(found)) return;
+        await PushSync.ForgetWakeAsync(_paired, CancellationToken.None);
+        await ReadWakeProvenAsync();
+        KickPushTokenSync();
     }
 
     /// <summary>
@@ -5957,7 +5984,9 @@
     {
         StopPolling();
         _pollCts = new CancellationTokenSource();
-        _ = PollLoopAsync(_pollCts.Token);
+        PollLoop.TakeOver(_pollCts);
+        _pace.InFront();
+        _ = PollLoop.RunAsync(RefreshPendingAsync, () => _pending.Count > 0, _pace, InFront, Task.Delay, _pollCts.Token);
     }
 
     private void StopPolling()
@@ -5967,52 +5996,12 @@
         _pollCts = null;
     }
 
-    private async Task PollLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            // DIAG-2026-04-30 (auto-unpair investigation): wrap the
-            // refresh call. BootloaderClient.SendAsync already catches
-            // OCE / TaskCanceledException internally and returns a
-            // failed Result, so this catch shouldn't fire under normal
-            // operation. If it DOES fire, something else (e.g. an
-            // address-derivation call inside Populate*Async) is
-            // throwing during the refresh -- log it instead of letting
-            // it escape the loop silently.
-            try
-            {
-                await RefreshPendingAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    "[Recto/DIAG] PollLoopAsync: refresh cancelled (CT fired).");
-                return;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    $"[Recto/DIAG] PollLoopAsync: refresh threw {ex.GetType().Name}: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
-                // Don't return -- one bad refresh shouldn't kill the
-                // whole polling loop. Sleep then continue.
-            }
-            try
-            {
-                await Task.Delay(PollInterval, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
-    }
-
     // ONE REFRESH IN FLIGHT (2026-09-16, the heap crash's second half). The
-    // 3-second loop is sequential, but push wakes and every approve/deny
+    // poll loop is sequential, but push wakes and every approve/deny
     // handler call RefreshPendingAsync too; against a slow bootloader (15 s
     // timeout) those overlapped, each holding a response body and its own
     // derivation pass. A refresh that finds one running SKIPS -- the loop's
-    // next tick is at most three seconds away and the diff gate makes it cheap.
+    // next ask is seconds away (a wake or a resume makes the pace quick) and the diff gate makes it cheap.
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     /// <summary>A user-vault card resolved: say so in the status line and re-poll so the card leaves.</summary>
@@ -6030,6 +6019,7 @@
     {
         if (_paired is null) return;
         if (!await _refreshGate.WaitAsync(0, ct)) return;
+        _pace.Asked();
         try
         {
             await RefreshPendingCoreAsync(ct);
@@ -6048,6 +6038,9 @@
         // _pending until the operator approves or denies it.
         if (IsDemoMode) return;
         var result = await BootloaderClient.GetPendingAsync(ActiveBootloaderUrl, _paired.PhoneId, ct);
+
+        if (result.IsSuccess) _pace.Answered();
+        else _pace.Failed();
 
         // Build 12 multi-URL failover: a connection-level failure on the
         // polling path rotates to the next candidate so the NEXT poll tick
@@ -6193,9 +6186,12 @@
 
             // Read last, with nothing awaited before it is drawn: a card's hold begins as a person first sees it.
             Cards.Load(arrived, DateTimeOffset.UtcNow);
+            var newCard = arrived.Exists(r => !_pending.Any(p => p.RequestId == r.RequestId));
             _pending = arrived;
             // Remembered as acted on only now: a queue that was not read is read again at the next poll.
             _lastPendingFingerprint = wireFingerprint;
+            _pace.Stir();   // the cards changed: another often follows
+            if (newCard && _pace.CardFound() is { } found) _ = JudgeWakeAsync(found);
             _pollingError = null;
             _ = RenderWhenHoldEndsAsync();
         }

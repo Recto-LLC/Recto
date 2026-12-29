@@ -39,8 +39,8 @@ Three hard properties, non-negotiable:
 2. **Push is best-effort and never blocks or fails a request.** The
    dispatcher swallows + logs every send failure; polling remains the
    fallback path (foregrounded app, push outage, token rotation lag).
-3. **A failure is recorded as an outcome and a count** (hard rule
-   15.ab): the platform, a class from ``OUTCOMES``, the provider's
+3. **A send is recorded as a count, and a failure as an outcome and a
+   count** (hard rule 15.ab): the platform, a class from ``OUTCOMES``, the provider's
    status number and running totals. Never a token, a key, a device's
    name, a phone, a request, or a word of the provider's answer.
 
@@ -596,4 +596,7 @@ class PushDispatcher:
                     logger.warning("push wake: a dead token could not be dropped (platform=%s)", platform)
             return
         with self._count_lock:
-            self._sent[platform] = self._sent.get(platform, 0) + 1
+            sent = self._sent[platform] = self._sent.get(platform, 0) + 1
+            failed = sum(n for (p, _), n in self._failed.items() if p == platform)
+        # The platform and the counts, as a failure's line has them. Taken by the provider: not yet shown on a phone.
+        logger.info("push wake sent: platform=%s (platform sent %d, failed %d)", platform, sent, failed)

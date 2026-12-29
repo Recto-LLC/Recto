@@ -175,6 +175,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IPushTokenSendStore, MauiPushTokenSendStore>();
         builder.Services.AddSingleton<IPushTokenRefreshSignal, InMemoryPushTokenRefreshSignal>();
         builder.Services.AddSingleton<IAppResumeSignal, InMemoryAppResumeSignal>();
+        builder.Services.AddSingleton<IAppInFront, InMemoryAppInFront>();
         builder.Services.AddTransient<PushTokenSync>();
 
         // Screen-capture guard for the recovery phrase: FLAG_SECURE on

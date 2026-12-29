@@ -22,6 +22,7 @@ public sealed class InMemoryPushWakeSignal : IPushWakeSignal
     // platform-handler caller. Null = no subscribers (default at class-load,
     // well before MAUI bootstraps DI, so a push during cold launch is safe).
     private static event Action? s_wakeRequested;
+    private static int s_unheard;
 
     /// <summary>
     /// Raise the wake signal from any caller — DI-injected or raw platform
@@ -33,6 +34,7 @@ public sealed class InMemoryPushWakeSignal : IPushWakeSignal
     public static void SignalWakeGlobal()
     {
         var handler = s_wakeRequested;
+        if (handler is null) Interlocked.Exchange(ref s_unheard, 1);
         try
         {
             handler?.Invoke();
@@ -49,4 +51,6 @@ public sealed class InMemoryPushWakeSignal : IPushWakeSignal
         add => s_wakeRequested += value;
         remove => s_wakeRequested -= value;
     }
+
+    public bool TryConsumeUnheard() => Interlocked.Exchange(ref s_unheard, 0) == 1;
 }

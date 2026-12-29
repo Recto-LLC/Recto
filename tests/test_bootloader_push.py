@@ -597,6 +597,14 @@ class TestTheFailureLine:
         line = next(r.getMessage() for r in caplog.records if r.name == "recto.bootloader.push")
         assert "outcome=error status=none" in line and "secret-device-token" not in line
 
+    def test_a_sent_wake_is_one_line_with_the_platform_and_counts_only(self, caplog):
+        d = PushDispatcher([RecordingSender("apns")])
+        with caplog.at_level("INFO", logger="recto.bootloader.push"):
+            d.notify(_phone(push_token="secret-device-token", push_platform="apns"), "req-secret")
+            assert _wait_for(lambda: any("sent:" in r.getMessage() for r in caplog.records))
+        lines = [r.getMessage() for r in caplog.records if r.name == "recto.bootloader.push"]
+        assert lines == ["push wake sent: platform=apns (platform sent 1, failed 0)"]
+
     def test_sent_wakes_are_counted(self):
         fcm = RecordingSender("fcm")
         d = PushDispatcher([fcm])

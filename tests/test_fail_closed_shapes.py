@@ -823,6 +823,23 @@ class TestRule15zAGrantRequestRingsOnlyTheBoundPhone:
         r = BootloaderHandler.config.user_vault_grant_requests.get(rid)
         assert r.purpose is None and r.agent_name is None
 
+    def test_the_request_sends_a_wake_to_the_bound_phone_and_no_other(self, uv_ctx) -> None:
+        from recto.bootloader.server import BootloaderHandler
+
+        class Wakes:
+            sent: list[tuple[str, str]] = []
+
+            def notify(self, phone, request_id: str) -> None:
+                self.sent.append((phone.phone_id, request_id))
+
+        a, s = _bound(uv_ctx, "a")
+        _bound(uv_ctx, "b", member="member-2")
+        wakes = BootloaderHandler.config.push_dispatcher = Wakes()
+        rid = _raise(uv_ctx, s)[1]["request_id"]
+        assert wakes.sent == [(a.ref, rid)]
+        assert _raise(uv_ctx, s)[0] == 409             # the same request again is refused, and rings no one
+        assert len(wakes.sent) == 1
+
     def test_deny_takes_the_card_off_the_phone(self, uv_ctx) -> None:
         a, s = _bound(uv_ctx)
         rid = _raise(uv_ctx, s)[1]["request_id"]

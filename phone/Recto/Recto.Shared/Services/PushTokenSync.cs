@@ -146,6 +146,61 @@ public sealed class PushTokenSync
     }
 
     /// <summary>
+    /// A wake reached this phone: record it against the token the bootloader holds. A token sent later is another token,
+    /// and has to be proven again.
+    /// </summary>
+    public async Task RecordWakeAsync(PairingState? paired, CancellationToken ct)
+    {
+        if (!IsRealPairing(paired)) return;
+        try
+        {
+            if (await _store.GetLastSentHashAsync(StoreKey(paired), ct).ConfigureAwait(false) is { Length: > 0 } sent)
+                await _store.SetLastSentHashAsync(WokenKey(paired), sent, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Unrecorded: the phone keeps the quick pace until the next wake.
+        }
+    }
+
+    /// <summary>
+    /// A wake that was due did not come. The proof goes, and the record of the token sent with it: the bootloader may have
+    /// dropped a token its provider called dead, so the next sync sends the phone's token again.
+    /// </summary>
+    public async Task ForgetWakeAsync(PairingState? paired, CancellationToken ct)
+    {
+        if (!IsRealPairing(paired)) return;
+        try
+        {
+            await _store.ForgetAsync(WokenKey(paired), ct).ConfigureAwait(false);
+            await _store.ForgetAsync(StoreKey(paired), ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Kept: the next card without a wake asks for this again.
+        }
+    }
+
+    /// <summary>
+    /// Whether a wake has reached this phone with the token the bootloader holds now. False when that cannot be read.
+    /// </summary>
+    public async Task<bool> WakeProvenAsync(PairingState? paired, CancellationToken ct)
+    {
+        if (!IsRealPairing(paired)) return false;
+        try
+        {
+            return await _store.GetLastSentHashAsync(StoreKey(paired), ct).ConfigureAwait(false) is { Length: > 0 } sent
+                && string.Equals(sent, await _store.GetLastSentHashAsync(WokenKey(paired), ct).ConfigureAwait(false), StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string WokenKey(PairingState paired) => $"woken:{StoreKey(paired)}";
+
+    /// <summary>
     /// Runs a token fetch with a hard bound. The source is handed a token that
     /// cancels at the bound, and a source that ignores it is abandoned at the
     /// same moment. Every failure (timeout, cancellation, a throw) comes back

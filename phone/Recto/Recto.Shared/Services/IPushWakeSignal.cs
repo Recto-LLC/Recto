@@ -31,4 +31,8 @@ public interface IPushWakeSignal
     /// the push is a "check now" nudge; the phone fetches pending over the
     /// authenticated channel, never trusting push content.</summary>
     event Action? WakeRequested;
+
+    /// <summary>True once after a wake that nothing was listening for: the tap on its notification that started the
+    /// app. The page asks as it opens, and learns here that a wake reached this phone.</summary>
+    bool TryConsumeUnheard();
 }
